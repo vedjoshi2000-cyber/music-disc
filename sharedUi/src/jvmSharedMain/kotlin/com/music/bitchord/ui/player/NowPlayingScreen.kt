@@ -947,6 +947,9 @@ fun NowPlayingScreen(
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
+    /** An episode's playback speed, shown as a button under the scrubber; null hides it (music, a party). */
+    episodeSpeed: Float? = null,
+    onCycleSpeed: () -> Unit = {},
     /** The live transport decision, including the receiver's position when casting. */
     previousRestarts: () -> Boolean,
     /** Read at dispatch so automatic advance cannot turn one swipe into two skips. */
@@ -2431,7 +2434,7 @@ fun NowPlayingScreen(
                             onScrub = onScrub,
                             onScrubFinished = onScrubFinished,
                         ) {
-                            PlaybackQualityLabel(
+                            if (episodeSpeed != null) EpisodeSpeedButton(episodeSpeed, onCycleSpeed, Modifier.align(Alignment.Center)) else PlaybackQualityLabel(
                                 song = song,
                                 isLoading = isLoading,
                                 modifier = Modifier
@@ -2858,7 +2861,7 @@ fun NowPlayingScreen(
                                     onScrub = onScrub,
                                     onScrubFinished = onScrubFinished,
                                 ) {
-                                    PlaybackQualityLabel(
+                                    if (episodeSpeed != null) EpisodeSpeedButton(episodeSpeed, onCycleSpeed, Modifier.align(Alignment.Center)) else PlaybackQualityLabel(
                                         song = song,
                                         isLoading = isLoading,
                                         modifier = Modifier
@@ -4918,7 +4921,7 @@ fun NowPlayingScreen(
                         onScrub = onScrub,
                         onScrubFinished = onScrubFinished,
                     ) {
-                        PlaybackQualityLabel(
+                        if (episodeSpeed != null) EpisodeSpeedButton(episodeSpeed, onCycleSpeed, Modifier.align(Alignment.Center)) else PlaybackQualityLabel(
                             song = song,
                             isLoading = isLoading,
                             modifier = Modifier
