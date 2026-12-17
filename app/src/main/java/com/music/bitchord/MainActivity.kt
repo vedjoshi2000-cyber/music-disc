@@ -4565,6 +4565,7 @@ private fun BitChordApp(
                             },
                             onNext = { controller?.seekToNextMediaItem() },
                             onPrevious = { controller?.seekToPrevious() },
+                            onSkipBack = { controller?.seekBack() },
                             onExpand = if (reducePlayerMotion) {
                                 { showNowPlaying = true }
                             } else {
@@ -4605,6 +4606,7 @@ private fun BitChordApp(
                                 },
                                 onNext = { controller?.seekToNextMediaItem() },
                                 onPrevious = { controller?.seekToPrevious() },
+                                onSkipBack = { controller?.seekBack() },
                                 onExpand = if (reducePlayerMotion) {
                                     { showNowPlaying = true }
                                 } else {
