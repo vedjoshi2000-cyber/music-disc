@@ -2361,6 +2361,8 @@ class PlaybackService : MediaLibraryService() {
             restoreBoundedQueueOrLast(exoPlayer)
         }
         if (restored) {
+            // The listener below is added after this, so no transition reports the restored item.
+            applyCurrentItemSpeed()
             publishWidgetState()
         } else {
             MediaWidgetSnapshot.save(this, MediaWidgetSnapshot.EMPTY)
