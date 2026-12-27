@@ -190,16 +190,16 @@ fun HomeScreen(
     artworkMotion: Boolean = true,
     /** The Replay year story's button beside the wordmark, or null for none. See [ReplayYearButton]. */
     replayYear: ReplayYearBadge? = null,
+    /** Continue listening's episodes, newest first (see [ContinueListeningShelf]); none hides the row. */
+    continueListening: List<Song> = emptyList(),
+    onContinueClick: (Song) -> Unit = {},
+    onContinueLongPress: ((Song) -> Unit)? = null,
     /**
      * YouTube Music's chips across the top of Home (Energize, Workout,
      * Relax…). The row is only drawn when [onChipSelect] is set. While one is
      * [selectedChip], [state] is that chip's feed and the page's own shelves
      * (Top Picks, Find Your Mood, Recents) step aside, as on the official app.
      */
-    /** Continue listening's episodes, newest first (see [ContinueListeningShelf]); none hides the row. */
-    continueListening: List<Song> = emptyList(),
-    onContinueClick: (Song) -> Unit = {},
-    onContinueLongPress: ((Song) -> Unit)? = null,
     chips: List<HomeChip> = emptyList(),
     selectedChip: HomeChip? = null,
     /** A chip, or null for "All": the whole feed. */

@@ -7096,13 +7096,6 @@ private fun HomeLayoutEditorHost(
     HomeLayoutDialog(sections = sections, hazeState = hazeState, onDismiss = onDismiss)
 }
 
-/**
- * The Home rows as the feed would draw them, for [HomeLayoutDialog].
- *
- * Held outside the composition because [BitChordApp] is already at the JVM's
- * method-size limit; the editor only ever needs the keys and readable titles,
- * not the row contents.
- */
 /** Continue listening's episodes, from this device's progress, as playable episodes. */
 @Composable
 private fun rememberContinueListening(): List<Song> {
@@ -7114,6 +7107,13 @@ private fun rememberContinueListening(): List<Song> {
     }
 }
 
+/**
+ * The Home rows as the feed would draw them, for [HomeLayoutDialog].
+ *
+ * Held outside the composition because [BitChordApp] is already at the JVM's
+ * method-size limit; the editor only ever needs the keys and readable titles,
+ * not the row contents.
+ */
 private fun homeSectionsFor(
     state: UiState<List<HomeShelf>>,
     topPicksTitle: String,
