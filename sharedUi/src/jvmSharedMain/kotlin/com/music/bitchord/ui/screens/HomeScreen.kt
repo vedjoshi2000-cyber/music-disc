@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import com.music.bitchord.ui.haptics.HapticsSettings
 import com.music.bitchord.ui.components.ShelfRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -414,7 +415,8 @@ private fun HomeChipItem(title: String, selected: Boolean, onClick: () -> Unit) 
             .height(CHIP_HEIGHT)
             .clip(CircleShape)
             .background(fill)
-            .clickable(onClick = onClick)
+            // Selectable, so TalkBack says which chip the feed is filtered to.
+            .selectable(selected = selected, onClick = onClick)
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
