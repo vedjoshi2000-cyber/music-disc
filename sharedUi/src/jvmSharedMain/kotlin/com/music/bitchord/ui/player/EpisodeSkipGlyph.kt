@@ -10,11 +10,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.music.bitchord.sharedui.resources.Res
 import com.music.bitchord.sharedui.resources.ic_player_replay
 import org.jetbrains.compose.resources.painterResource
@@ -37,7 +36,8 @@ fun EpisodeSkipGlyph(seconds: Int, forward: Boolean, tint: Color, size: Dp, modi
         Text(
             text = seconds.toString(),
             color = tint,
-            fontSize = (size.value * 0.28f).sp,
+            // From dp: the number has to stay inside the arrow at any font size.
+            fontSize = with(LocalDensity.current) { (size * 0.28f).toSp() },
             fontWeight = FontWeight.Bold,
             modifier = Modifier.offset(y = size * 0.08f),
         )
