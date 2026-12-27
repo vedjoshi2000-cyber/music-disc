@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
@@ -251,8 +252,8 @@ internal fun KaraokeControl(enabled: Boolean = true, onTouch: () -> Unit = {}, h
 
 /**
  * The four discs with their sliders (or the vocals' alone), and any note, on the panel
- * the share-lyrics bar is drawn on. Bare, the bars lay straight across the words, a full one read as a line
- * struck through them, and nothing said which bar was which.
+ * the share-lyrics bar is drawn on. Bare, the bars lay straight across the words, a full
+ * one read as a line struck through them, and nothing said which bar was which.
  */
 @Composable
 private fun StemColumn(stems: Boolean, note: String?, onTouch: () -> Unit, hazeState: HazeState?) {
@@ -306,6 +307,8 @@ private fun StemRow(stem: KaraokeStem, saved: Float, onChange: (Float) -> Unit) 
                 fontSize = 12.sp,
                 lineHeight = 14.sp,
                 maxLines = 1,
+                // The slider under it already says the name.
+                modifier = Modifier.clearAndSetSemantics {},
             )
             ThinSlider(
                 value = level,
