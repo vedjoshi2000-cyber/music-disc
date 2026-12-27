@@ -1,6 +1,8 @@
 package com.music.bitchord
 
 import com.music.bitchord.ui.playlistImportBatches
+import com.music.bitchord.ui.refusedImports
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -20,5 +22,16 @@ class PlaylistImportBatchesTest {
     fun batchesHoldFiftyAtMost() {
         val batches = playlistImportBatches((1..120).map { "v$it" })
         assertEquals(listOf(50, 50, 20), batches.map { it.size })
+    }
+
+    @Test
+    fun aRefusedBatchIsTriedOnceMoreThenReported() = runTest {
+        val sent = mutableListOf<List<String>>()
+        val refused = refusedImports(listOf(listOf("ok"), listOf("blip"), listOf("no1", "no2"))) { batch ->
+            sent += batch
+            batch == listOf("ok") || (batch == listOf("blip") && sent.count { it == batch } == 2)
+        }
+        assertEquals(listOf("no1", "no2"), refused)
+        assertEquals(listOf(1, 2, 2), listOf("ok", "blip", "no1").map { id -> sent.count { id in it } })
     }
 }

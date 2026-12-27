@@ -1260,7 +1260,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         songs: List<Song> = emptyList(),
         /**
          * [savedLocally] is true when the playlist went to this device, not YouTube Music.
-         * [missing] counts songs YouTube Music refused even after one retry.
+         * [missing] counts songs YouTube Music refused even after one retry, and which
+         * the playlist really lacks.
          */
         onResult: ((browseId: String?, title: String, savedLocally: Boolean, missing: Int) -> Unit)? = null,
     ) {
@@ -1274,14 +1275,15 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     videoIds = batches.firstOrNull().orEmpty(),
                 ).fold(
                     onSuccess = { playlistId ->
-                        // A batch YouTube Music refuses (rate limit, blip) gets one retry, then counts as missing.
-                        val missing = batches.drop(1).sumOf { chunk ->
-                            val added = YtMusicRepository.addToPlaylist(playlistId, chunk).isSuccess || run {
-                                delay(1_500)
-                                YtMusicRepository.addToPlaylist(playlistId, chunk).isSuccess
-                            }
-                            if (added) 0 else chunk.size
+                        val refused = refusedImports(batches.drop(1)) { chunk ->
+                            YtMusicRepository.addToPlaylist(playlistId, chunk).isSuccess
                         }
+                        // An add whose reply was lost still lands, and is then refused when
+                        // repeated, so the playlist itself says what is missing.
+                        val landed = if (refused.isEmpty()) emptySet() else {
+                            YtMusicRepository.playlistEntries("VL$playlistId").getOrNull().orEmpty().map { it.videoId }.toSet()
+                        }
+                        val missing = refused.count { it !in landed }
                         setPlaylistOwned("VL$playlistId", true)
                         libraryStale = true
                         val created = UserPlaylist(
@@ -4269,3 +4271,12 @@ internal fun lyricsLookupKey(
  */
 internal fun playlistImportBatches(videoIds: List<String>): List<List<String>> =
     videoIds.distinct().chunked(50)
+
+/** Sends each batch through [add], once more if it fails (rate limit, blip). The ids refused both times. */
+internal suspend fun refusedImports(batches: List<List<String>>, add: suspend (List<String>) -> Boolean): List<String> =
+    batches.filterNot { batch ->
+        add(batch) || run {
+            delay(1_500)
+            add(batch)
+        }
+    }.flatten()
