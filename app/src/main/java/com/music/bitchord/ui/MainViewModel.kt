@@ -1258,8 +1258,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         privacy: PlaylistPrivacy,
         videoIds: List<String>,
         songs: List<Song> = emptyList(),
-        /** [savedLocally] is true when the playlist went to this device, not YouTube Music. */
-        onResult: ((browseId: String?, title: String, savedLocally: Boolean) -> Unit)? = null,
+        /**
+         * [savedLocally] is true when the playlist went to this device, not YouTube Music.
+         * [missing] counts songs YouTube Music refused even after one retry, and which
+         * the playlist really lacks.
+         */
+        onResult: ((browseId: String?, title: String, savedLocally: Boolean, missing: Int) -> Unit)? = null,
     ) {
         val name = title.trim().ifBlank { text(R.string.new_playlist) }
         viewModelScope.launch {
@@ -1271,15 +1275,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     videoIds = batches.firstOrNull().orEmpty(),
                 ).fold(
                     onSuccess = { playlistId ->
-                        batches.drop(1).forEach { chunk ->
-                            YtMusicRepository.addToPlaylist(playlistId, chunk)
+                        val refused = refusedImports(batches.drop(1)) { chunk ->
+                            YtMusicRepository.addToPlaylist(playlistId, chunk).isSuccess
                         }
+                        // An add whose reply was lost still lands, and is then refused when
+                        // repeated, so the playlist itself says what is missing.
+                        val landed = if (refused.isEmpty()) emptySet() else {
+                            YtMusicRepository.playlistEntries("VL$playlistId").getOrNull().orEmpty().map { it.videoId }.toSet()
+                        }
+                        val missing = refused.count { it !in landed }
                         setPlaylistOwned("VL$playlistId", true)
                         libraryStale = true
                         val created = UserPlaylist(
                             playlistId = playlistId,
                             title = name,
-                            subtitle = "${batches.sumOf { it.size }} songs",
+                            subtitle = "${batches.sumOf { it.size } - missing} songs",
                             thumbnailUrl = null,
                         )
                         _playlists.value = listOf(created) +
@@ -1295,16 +1305,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                                 ),
                             ) + items.filterNot { it.browseId == created.browseId }
                         }
-                        onResult?.invoke(created.browseId, created.title, false)
+                        onResult?.invoke(created.browseId, created.title, false, missing)
                     },
                     onFailure = {
                         val local = com.music.bitchord.data.spotify.LocalPlaylistStore.savePlaylist(name, songs)
-                        onResult?.invoke(local.browseId, local.title, true)
+                        onResult?.invoke(local.browseId, local.title, true, 0)
                     },
                 )
             } else {
                 val local = com.music.bitchord.data.spotify.LocalPlaylistStore.savePlaylist(name, songs)
-                onResult?.invoke(local.browseId, local.title, true)
+                onResult?.invoke(local.browseId, local.title, true, 0)
             }
         }
     }
@@ -4261,3 +4271,12 @@ internal fun lyricsLookupKey(
  */
 internal fun playlistImportBatches(videoIds: List<String>): List<List<String>> =
     videoIds.distinct().chunked(50)
+
+/** Sends each batch through [add], once more if it fails (rate limit, blip). The ids refused both times. */
+internal suspend fun refusedImports(batches: List<List<String>>, add: suspend (List<String>) -> Boolean): List<String> =
+    batches.filterNot { batch ->
+        add(batch) || run {
+            delay(1_500)
+            add(batch)
+        }
+    }.flatten()
