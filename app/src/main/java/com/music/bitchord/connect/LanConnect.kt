@@ -56,6 +56,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -445,13 +446,18 @@ object LanConnect {
                 _enabled.value = false
                 return@launch
             }
-            // Turned off while the server came up: stop() found nothing to stop.
-            // Turned on again as well, `_enabled` is true but this start was cancelled.
-            if (!isActive || !_enabled.value) {
+            // Turned off while the server came up, and maybe on again: stop() found
+            // nothing to stop, and this is no longer the current start. Settled on the
+            // main thread, where stop() runs, so an Off can't land in between; and not
+            // cancellable, or a cancelled start would leave its server listening.
+            val self = coroutineContext[Job]
+            val kept = withContext(NonCancellable + Dispatchers.Main) {
+                (startJob === self).also { if (it) server = started }
+            }
+            if (!kept) {
                 started.stop(500, 1500)
                 return@launch
             }
-            server = started
             port = started.engine.resolvedConnectors().firstOrNull()?.port ?: ConnectProtocol.DEFAULT_PORT
             Log.i(TAG, "listening on $port")
             withContext(Dispatchers.Main) { registerNsd() }
