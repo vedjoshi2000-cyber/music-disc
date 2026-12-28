@@ -50,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.music.bitchord.sharedui.resources.connect_output_tv_subtitle
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -297,15 +298,23 @@ private fun WatchRow(watch: WatchOutputUi, onClick: () -> Unit) = RemoteRow(
     onClick = onClick,
 )
 
+/** What a device on BitChord Connect looks like. */
+fun connectIcon(form: String): ImageVector = when (form) {
+    "desktop" -> Icons.Rounded.Computer
+    "tv" -> Icons.Rounded.Tv
+    "phone", "tablet" -> Icons.Rounded.PhoneAndroid
+    else -> Icons.Rounded.Laptop
+}
+
 /** A PC running BitChord, by its own name, with what it is playing by itself when it is. */
 @Composable
 private fun ConnectRow(pc: ConnectOutputUi, onClick: () -> Unit) = RemoteRow(
-    icon = if (pc.form == "desktop") Icons.Rounded.Computer else Icons.Rounded.Laptop,
+    icon = connectIcon(pc.form),
     title = pc.name,
     subtitle = when {
         pc.active -> stringResource(Res.string.audio_output_playing)
         pc.playing != null -> stringResource(Res.string.connect_output_playing_there, pc.playing)
-        else -> stringResource(Res.string.connect_output_subtitle)
+        else -> stringResource(if (pc.form == "tv") Res.string.connect_output_tv_subtitle else Res.string.connect_output_subtitle)
     },
     active = pc.active,
     onClick = onClick,

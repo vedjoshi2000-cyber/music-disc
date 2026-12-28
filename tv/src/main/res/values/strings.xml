@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      Text only the TV interface shows. Anything the phone app already says is
+      reused from app/src/main/res; what is added here needs an entry in every
+      values-xx beside it (see TvLocaleStringsTest).
+    -->
+    <string name="tv_amoled" translatable="false">AMOLED</string>
+
+    <string name="tv_account">Account</string>
+    <string name="tv_account_settings">Account settings</string>
+    <string name="tv_account_blurb">Your library, playlists and recommendations follow your account.</string>
+    <string name="tv_sound">Sound</string>
+    <string name="tv_display">Display</string>
+    <string name="tv_connections">Connections</string>
+    <string name="tv_general">General</string>
+    <string name="tv_about">About</string>
+    <string name="tv_settings_blurb">Playback, sound and display preferences for BitChord on this TV.</string>
+    <string name="tv_download_failed">Download failed</string>
+
+    <string name="tv_automix_blurb">Blends one song into the next, matched to their tempo.</string>
+    <string name="tv_burn_in_protection">Burn-in Protection</string>
+    <string name="tv_burn_in_protection_blurb">Moves the player\'s picture slightly every minute and dims it after ten minutes without the remote.</string>
+    <string name="tv_crossfade_blurb">Fades each song out as the next one fades in. Select to change the length.</string>
+    <string name="tv_autoplay_blurb">When the queue ends, keeps playing similar music.</string>
+    <string name="tv_equalizer_blurb">Shape the sound with presets or seven bands of your own.</string>
+    <string name="tv_usb_dac_blurb">Sends audio straight to a connected USB DAC, unchanged.</string>
+    <string name="tv_sources_on">%1$d on</string>
+    <string name="tv_lyrics_sources_blurb">Choose which lyrics sources to ask, and in what order.</string>
+    <string name="tv_theme_blurb">The background behind BitChord\'s pages.</string>
+    <string name="tv_player_background">Player background</string>
+    <string name="tv_player_background_blurb">What the player shows behind the song: the artwork\'s colours or pure black.</string>
+    <string name="tv_interface_size">Interface size</string>
+    <string name="tv_interface_size_blurb">Makes everything larger or smaller. Select to step through sizes.</string>
+    <string name="tv_refresh_rate_blurb">How often the screen redraws while you browse.</string>
+    <string name="tv_reduce_motion_blurb">Calms the moving background and other decorative animation.</string>
+    <string name="tv_devices">Phones and computers</string>
+    <string name="tv_connect_visible">Visible to phones and computers</string>
+    <string name="tv_connect_blurb">Paired phones and computers can play music on this TV and control it.</string>
+    <string name="tv_connect_phone_how">To add a phone, open the latest BitChord on it, on the same Wi-Fi as this TV. It shows up here.</string>
+    <string name="tv_this_tv">This TV</string>
+    <string name="tv_volume">Volume</string>
+    <string name="tv_recommended">Recommended</string>
+    <string name="tv_scrobble_blurb">Keep a record of what you play on Last.fm or ListenBrainz.</string>
+    <string name="tv_update_value">%1$s available</string>
+    <string name="tv_update_blurb">Download and install the new version of BitChord for TV.</string>
+    <string name="tv_setup_again">Set up again</string>
+    <string name="tv_setup_again_blurb">Go through the first-time setup again.</string>
+
+    <string name="tv_theme_artwork">Artwork</string>
+    <string name="tv_theme_artwork_detail">Dark, softly tinted by the artwork of what\'s playing.</string>
+    <string name="tv_theme_midnight">Midnight</string>
+    <string name="tv_theme_midnight_detail">A deep navy background.</string>
+    <string name="tv_theme_black">Pure black</string>
+    <string name="tv_theme_black_detail">True black, for OLED screens.</string>
+    <string name="tv_refresh_auto">Auto</string>
+    <string name="tv_refresh_auto_detail">Recommended. The TV manages the refresh rate itself.</string>
+    <string name="tv_refresh_smooth">Smooth 60 Hz</string>
+    <string name="tv_refresh_smooth_detail">Standard motion at the TV\'s own resolution.</string>
+    <string name="tv_refresh_ultra">Ultra 120 Hz</string>
+    <string name="tv_refresh_ultra_detail">Up to 120 fps on TVs that support it. Videos keep their own frame rate.</string>
+    <string name="tv_refresh_now">Now %1$d × %2$d at %3$d Hz</string>
+
+    <string name="tv_sign_in_here">Sign in on this TV</string>
+    <string name="tv_sign_in_here_detail">Use the remote to sign in to Google.</string>
+    <string name="tv_sign_in_phone">Sign in with your phone</string>
+    <string name="tv_sign_in_phone_detail">Approve it in BitChord on your phone.</string>
+    <string name="tv_back_options">Press Back for options</string>
+    <string name="tv_previous_page">Previous page</string>
+
+    <string name="tv_whos_listening">Who\'s listening?</string>
+    <string name="tv_signed_out_message">Nobody is signed in. Add a YouTube Music account to access your music.</string>
+    <string name="tv_choose_profile">Choose a profile to switch your library, playlists and recommendations.</string>
+    <string name="tv_pin_enter">Enter 4-digit PIN</string>
+    <string name="tv_pin_unlock">Profile is locked. Enter the PIN for %1$s.</string>
+    <string name="tv_pin_incorrect">Incorrect PIN</string>
+    <string name="tv_try_again_in">Try again in %1$s</string>
+    <string name="tv_pin_set">Set 4-digit PIN</string>
+    <string name="tv_pin_create">Create a 4-digit PIN for %1$s</string>
+    <string name="tv_pin_confirm">Confirm 4-digit PIN</string>
+    <string name="tv_pin_repeat">Re-enter your 4-digit PIN</string>
+    <string name="tv_pin_mismatch">PINs did not match. Try again.</string>
+    <string name="tv_app_lock">App lock (4-digit PIN)</string>
+    <string name="tv_app_lock_on">Profile lock is on</string>
+    <string name="tv_app_lock_off">Profile lock is off</string>
+    <string name="tv_app_lock_remove">Turn off app lock</string>
+    <string name="tv_app_lock_remove_message">Enter the current 4-digit PIN to remove the lock</string>
+    <string name="tv_sign_out_pin">Enter the 4-digit PIN to sign out %1$s</string>
+    <string name="tv_sign_out_detail">Remove this account from the TV</string>
+
+    <string name="tv_version">Version %1$s</string>
+    <string name="tv_role_creator">Creator</string>
+    <string name="tv_role_tv_app">TV app</string>
+    <string name="tv_licence">Free software under the GNU GPL v3. Not affiliated with YouTube or Google.</string>
+    <string name="tv_lyrics_sources_help">Select to turn a source on or off. Press Left or Right to move it up or down; the first is asked first.</string>
+    <string name="tv_equalizer_help">Up and down set a band. Select resets it.</string>
+    <string name="tv_connect_how">On your computer, open BitChord → Devices → Pair a phone and choose “%1$s”. Then accept the code here.</string>
+    <string name="tv_connect">Connect</string>
+    <string name="tv_connect_service">Connect %1$s</string>
+    <string name="tv_lastfm_scan">Scan this with your phone, then allow BitChord. This screen finishes on its own.</string>
+    <string name="tv_listenbrainz_token">Enter the user token from listenbrainz.org/settings.</string>
+    <string name="tv_new_playlist_note">It will be private, with this song in it.</string>
+    <string name="tv_added_to">Added to “%1$s”</string>
+    <string name="tv_already_in">Already in “%1$s”</string>
+    <string name="tv_add_failed">Couldn\'t add to “%1$s”</string>
+    <string name="tv_update_scan">Scan the code with your phone to get this update from GitHub.</string>
+    <string name="tv_cancel_download">Cancel download</string>
+
+    <string name="tv_welcome">Welcome to BitChord</string>
+    <string name="tv_welcome_message">Your music, made for the big screen.</string>
+    <string name="tv_continue">Continue</string>
+    <string name="tv_setup_later">Set up later</string>
+    <string name="tv_choose_look">Choose a look</string>
+    <string name="tv_choose_look_message">You can change this later in Settings.</string>
+    <string name="tv_all_set">You\'re all set</string>
+    <string name="tv_all_set_message">Find music in %1$s and %2$s. Everything you save is in %3$s.</string>
+    <string name="tv_start_listening">Start listening</string>
+    <string name="tv_setup_signed_in">BitChord will use the library and recommendations of %1$s.</string>
+    <string name="tv_setup_sign_in_message">Bring your library, playlists and recommendations. You can also do this later in Settings.</string>
+    <string name="tv_setup_toggle">Select a row to turn it on or off.</string>
+
+    <string name="tv_playback_position">Playback position</string>
+    <string name="tv_position_of">%1$s of %2$s</string>
+    <string name="tv_queue_empty">Nothing is queued after this song.</string>
+    <string name="tv_not_playing_message">Choose something from %1$s, %2$s or %3$s.</string>
+    <string name="tv_browse_music">Browse music</string>
+    <string name="tv_latest_release">Latest release</string>
+    <string name="tv_allow_access_title">Allow access to music</string>
+    <string name="tv_allow_access_message">BitChord needs permission to read music on this TV and on connected USB drives.</string>
+    <string name="tv_no_songs">No songs</string>
+    <string name="tv_nothing_to_play">There\'s nothing to play here yet.</string>
+    <string name="tv_home_empty">Nothing here yet</string>
+    <string name="tv_home_empty_message">Sign in from Settings, or check your connection, to see your recommendations.</string>
+    <string name="tv_top_results">Top results</string>
+    <string name="tv_filter_all">All</string>
+    <string name="tv_couldnt_load">Couldn\'t load</string>
+
+    <string name="tv_phone_find">Open the latest BitChord on a phone that is signed in, on the same Wi-Fi as this TV.</string>
+    <string name="tv_phone_approve">Check that %1$s shows this code, then approve it there.</string>
+    <string name="tv_phone_signed_out">%1$s isn\'t signed in. Sign in there first, then try again.</string>
+    <string name="tv_phone_failed">That didn\'t work. Choose your phone to try again.</string>
+    <string name="tv_voice_search">Voice search</string>
+    <string name="tv_voice_listening">Speak now</string>
+    <string name="tv_voice_unavailable">Voice search is unavailable on this TV</string>
+</resources>

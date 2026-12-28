@@ -2,20 +2,24 @@ package com.music.bitchord.ui
 
 import android.annotation.SuppressLint
 import android.webkit.WebView
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.music.bitchord.auth.CapturedSession
 import com.music.bitchord.auth.WebSessionMode
+import com.music.bitchord.connect.SignInAccount
+import com.music.bitchord.data.web.QuietWebChromeClient
 
 /**
- * Sign in from a bare cookie — what TV pairing hands over, where there is no
- * page to capture a session from. Everything past the session itself is the
- * phone's [MainViewModel.onWebSession].
+ * Sign in with the account a phone handed over, where there is no page to capture
+ * a session from. Everything past the session itself is the phone's
+ * [MainViewModel.onWebSession].
  */
-fun MainViewModel.onSignedIn(cookie: String, onComplete: (Boolean) -> Unit = {}) {
+fun MainViewModel.onSignedIn(account: SignInAccount, onComplete: (Boolean) -> Unit) {
     val session = CapturedSession(
-        cookie = cookie.trim(),
-        pageId = null,
-        dataSyncId = null,
-        authUser = null,
+        cookie = account.cookie,
+        pageId = account.pageId,
+        dataSyncId = account.dataSyncId,
+        authUser = account.authUser,
         visitorData = null,
         clientVersion = null,
         loggedIn = true,
@@ -26,10 +30,10 @@ fun MainViewModel.onSignedIn(cookie: String, onComplete: (Boolean) -> Unit = {})
 /**
  * The sign-in WebView, set up for a television: the default embedded user agent
  * makes Google refuse the login as "not secure", and a remote needs the page to
- * be focusable.
+ * be focusable and to show plainly what is selected.
  */
 @SuppressLint("SetJavaScriptEnabled")
-fun configureTvSignInWebView(webView: WebView) {
+fun configureTvSignInWebView(webView: WebView, onLoading: (Boolean) -> Unit) {
     webView.apply {
         settings.databaseEnabled = true
         settings.setSupportZoom(true)
@@ -48,5 +52,23 @@ fun configureTvSignInWebView(webView: WebView) {
         // D-pad navigation.
         isFocusable = true
         isFocusableInTouchMode = true
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(this, FocusRingScript, setOf("https://accounts.google.com"))
+        }
+
+        // Approving on a phone takes a while, and nobody touches the remote meanwhile.
+        keepScreenOn = true
+        webChromeClient = object : QuietWebChromeClient() {
+            override fun onProgressChanged(view: WebView, newProgress: Int) = onLoading(newProgress < 100)
+        }
     }
 }
+
+/** Style only: outlines the selected element. A constructed sheet, because the page's own policy blocks inline ones. */
+private const val FocusRingScript = """
+(function () {
+  var sheet = new CSSStyleSheet();
+  sheet.replaceSync(':focus-visible:not(input) { outline: 4px solid #fff !important; outline-offset: 3px !important; }');
+  document.adoptedStyleSheets = [sheet];
+})()
+"""

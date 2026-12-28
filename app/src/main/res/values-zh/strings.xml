@@ -1720,6 +1720,8 @@
     <string name="connect_pair_body">请确认%1$s上也显示此代码。网络中已配对的设备可以控制播放并复制插件。</string>
     <string name="connect_pair_accept">配对</string>
     <string name="connect_pair_decline">暂不</string>
+    <string name="connect_sign_in_title">在 %1$s 上登录？</string>
+    <string name="connect_sign_in_body">此电视想使用你的 YouTube Music 账号。仅当这是你本人发起的操作，且 %1$s 也显示此代码时，才批准。</string>
     <string name="connect_playing_on">正在%1$s上播放</string>
     <string name="connect_to_pc">连接到电脑</string>
     <string name="connect_subtitle">通过 Wi-Fi、热点或 USB 在桌面版 BitChord 上播放</string>

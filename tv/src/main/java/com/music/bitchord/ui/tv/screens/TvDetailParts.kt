@@ -20,8 +20,10 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.music.bitchord.R
 import com.music.bitchord.ui.icons.BitChordIcons
 import com.music.bitchord.ui.tv.components.tvClick
 import com.music.bitchord.ui.tv.components.tvInitialFocus
@@ -56,14 +58,14 @@ internal fun TvActionRow(
     ) {
         TvCircleAction(
             icon = BitChordIcons.Shuffle,
-            contentDescription = "Shuffle",
+            contentDescription = stringResource(R.string.shuffle),
             size = 43.dp,
             enabled = canPlay,
             onClick = onShuffle,
         )
         TvCircleAction(
             icon = BitChordIcons.Play,
-            contentDescription = "Play",
+            contentDescription = stringResource(R.string.play),
             size = 58.dp,
             iconScale = 0.5f,
             resting = playColor ?: TvGlass.AppleRed,
@@ -74,7 +76,7 @@ internal fun TvActionRow(
         if (subscribed != null) {
             TvCircleAction(
                 icon = if (subscribed) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                contentDescription = if (subscribed) "Unsubscribe" else "Subscribe",
+                contentDescription = if (subscribed) stringResource(R.string.unsubscribe) else stringResource(R.string.subscribe),
                 size = 43.dp,
                 onClick = onToggleSubscription,
             )

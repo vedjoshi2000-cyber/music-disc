@@ -420,6 +420,9 @@ dependencies {
     // ---- BitChord Connect's server half: LanConnect is one of the shared phone sources ----
     implementation("io.ktor:ktor-server-cio:3.5.2")
     implementation("io.ktor:ktor-server-websockets:3.5.2")
+    // And a dialler for "Sign in with your phone". OkHttp refuses ws:// here, and allowing
+    // cleartext for the whole app is a poor trade for one exchange that seals its own secrets.
+    implementation("io.ktor:ktor-client-cio:3.5.2")
 
     // ---- YouTube stream extraction: live-benchmarked client catalog + cipher tiers ----
     implementation("com.github.MetrolistGroup.innertubex:innertubex-android:v0.14.0")

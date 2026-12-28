@@ -1755,6 +1755,8 @@
     <string name="connect_pair_body">Vérifiez que %1$s affiche aussi ce code. Les appareils associés sur votre réseau peuvent contrôler la lecture et copier les extensions.</string>
     <string name="connect_pair_accept">Associer</string>
     <string name="connect_pair_decline">Pas maintenant</string>
+    <string name="connect_sign_in_title">Connecter %1$s ?</string>
+    <string name="connect_sign_in_body">Ce téléviseur souhaite utiliser votre compte YouTube Music. Approuvez uniquement si vous êtes à l\'origine de la demande et que %1$s affiche aussi ce code.</string>
     <string name="connect_playing_on">Lecture sur %1$s</string>
     <string name="connect_to_pc">Se connecter au PC</string>
     <string name="connect_subtitle">Écoutez sur BitChord pour ordinateur via Wi-Fi, point d’accès ou USB</string>

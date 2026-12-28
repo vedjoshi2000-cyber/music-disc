@@ -43,18 +43,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.music.bitchord.R
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.TvSettings
 import com.music.bitchord.ui.MainViewModel
 import com.music.bitchord.ui.tv.TvAppMark
-import com.music.bitchord.ui.tv.audio.TvSpatialAudioEngine
 import com.music.bitchord.ui.tv.components.TvButton
 import com.music.bitchord.ui.tv.components.TvListRow
 import com.music.bitchord.ui.tv.components.tvClick
 import com.music.bitchord.ui.tv.components.tvInitialFocus
 import com.music.bitchord.ui.tv.components.tvLift
+import com.music.bitchord.ui.tv.components.tvOnOff
 import com.music.bitchord.ui.tv.dialogs.TvAccountDialog
 import com.music.bitchord.ui.tv.personalization.AppThemeOption
 import com.music.bitchord.ui.tv.theme.TvDarkPalette
@@ -81,7 +83,6 @@ fun TvSetupScreen(
 
     val finish = {
         TvSettings.setTvPersonalization(
-            nickname = TvSettings.tvNickname.value,
             themeId = theme.id,
             version = 1,
         )
@@ -104,20 +105,20 @@ fun TvSetupScreen(
     ) { current ->
         when (current) {
             SetupStep.Welcome -> TvSetupPage(
-                title = "Welcome to BitChord",
-                message = "Your music, made for the big screen.",
+                title = stringResource(R.string.tv_welcome),
+                message = stringResource(R.string.tv_welcome_message),
                 hero = { TvAppMark(size = 106.dp) },
             ) {
-                TvSetupButton("Continue", initialFocus = true) { step = SetupStep.SignIn }
-                TvSetupButton("Set Up Later") { finish() }
+                TvSetupButton(stringResource(R.string.tv_continue), initialFocus = true) { step = SetupStep.SignIn }
+                TvSetupButton(stringResource(R.string.tv_setup_later)) { finish() }
             }
             SetupStep.SignIn -> TvSignInStep(
                 viewModel = viewModel,
                 onContinue = { step = SetupStep.Appearance },
             )
             SetupStep.Appearance -> TvSetupPage(
-                title = "Choose a Look",
-                message = "You can change this later in Settings.",
+                title = stringResource(R.string.tv_choose_look),
+                message = stringResource(R.string.tv_choose_look_message),
                 hero = {
                     Row(horizontalArrangement = Arrangement.spacedBy(22.dp)) {
                         AppThemeOption.entries.forEach { option ->
@@ -131,15 +132,20 @@ fun TvSetupScreen(
                     }
                 },
             ) {
-                TvSetupButton("Continue") {
+                TvSetupButton(stringResource(R.string.tv_continue)) {
                     TvSettings.setTvTheme(theme.id)
                     step = SetupStep.Preferences
                 }
             }
             SetupStep.Preferences -> TvPreferencesStep(onContinue = { step = SetupStep.Done })
             SetupStep.Done -> TvSetupPage(
-                title = "You're All Set",
-                message = "Find music in Home and Explore. Everything you save is in Library.",
+                title = stringResource(R.string.tv_all_set),
+                message = stringResource(
+                    R.string.tv_all_set_message,
+                    stringResource(R.string.home),
+                    stringResource(R.string.explore),
+                    stringResource(R.string.library),
+                ),
                 hero = {
                     Icon(
                         imageVector = Icons.Rounded.CheckCircle,
@@ -149,7 +155,7 @@ fun TvSetupScreen(
                     )
                 },
             ) {
-                TvSetupButton("Start Listening", initialFocus = true) { finish() }
+                TvSetupButton(stringResource(R.string.tv_start_listening), initialFocus = true) { finish() }
             }
         }
     }
@@ -216,25 +222,24 @@ private fun TvSignInStep(viewModel: MainViewModel, onContinue: () -> Unit) {
     }
 
     TvSetupPage(
-        title = if (signedIn) "Signed In" else "Sign In to YouTube Music",
+        title = if (signedIn) stringResource(R.string.signed_in) else stringResource(R.string.sign_in_youtube_music),
         message = if (signedIn) {
-            "BitChord will use ${account?.name ?: "your account"}'s library and recommendations."
+            account?.name?.let { stringResource(R.string.tv_setup_signed_in, it) } ?: stringResource(R.string.tv_account_blurb)
         } else {
-            "Bring your library, playlists and recommendations. You can also do this later in Settings."
+            stringResource(R.string.tv_setup_sign_in_message)
         },
         hero = { TvAppMark(size = 77.dp) },
     ) {
         if (signedIn) {
-            TvSetupButton("Continue", initialFocus = true, onClick = onContinue)
+            TvSetupButton(stringResource(R.string.tv_continue), initialFocus = true, onClick = onContinue)
         } else {
-            TvSetupButton("Sign In", initialFocus = true) { signingIn = true }
-            TvSetupButton("Not Now", onClick = onContinue)
+            TvSetupButton(stringResource(R.string.sign_in), initialFocus = true) { signingIn = true }
+            TvSetupButton(stringResource(R.string.listen_together_not_now), onClick = onContinue)
         }
     }
 
     if (signingIn && !signedIn) {
-        // Phone (QR) sign-in is held back from setup for now; Settings still offers it.
-        TvAccountDialog(viewModel = viewModel, onDismiss = { signingIn = false }, allowPhoneSignIn = false)
+        TvAccountDialog(viewModel = viewModel, onDismiss = { signingIn = false })
     }
 }
 
@@ -243,44 +248,41 @@ private fun TvPreferencesStep(onContinue: () -> Unit) {
     val lyrics by AppSettings.syncedLyrics.collectAsState()
     val canvas by AppSettings.animatedCanvas.collectAsState()
     val automix by AppSettings.smartFadeEnabled.collectAsState()
-    val spatial by TvSettings.spatialAudioEnabled.collectAsState()
+    val spatial by AppSettings.spatialAudio.collectAsState()
 
     TvSetupPage(
-        title = "Listening",
-        message = "Select a row to turn it on or off.",
+        title = stringResource(R.string.playback),
+        message = stringResource(R.string.tv_setup_toggle),
         hero = {
             Column(
                 modifier = Modifier.width(416.dp),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
             ) {
                 TvListRow(
-                    title = "Synced Lyrics",
-                    value = if (lyrics) "On" else "Off",
+                    title = stringResource(R.string.synced_lyrics),
+                    value = tvOnOff(lyrics),
                     modifier = Modifier.tvInitialFocus(),
                     onClick = { AppSettings.setSyncedLyrics(!lyrics) },
                 )
                 TvListRow(
-                    title = "Motion Artwork",
-                    value = if (canvas) "On" else "Off",
+                    title = stringResource(R.string.animated_cover_art),
+                    value = tvOnOff(canvas),
                     onClick = { AppSettings.setAnimatedCanvas(!canvas) },
                 )
                 TvListRow(
-                    title = "Automix",
-                    value = if (automix) "On" else "Off",
+                    title = stringResource(R.string.automix),
+                    value = tvOnOff(automix),
                     onClick = { AppSettings.setSmartFadeEnabled(!automix) },
                 )
                 TvListRow(
-                    title = "Spatial Audio",
-                    value = if (spatial) "On" else "Off",
-                    onClick = {
-                        TvSettings.setSpatialAudioEnabled(!spatial)
-                        TvSpatialAudioEngine.setEnabled(!spatial)
-                    },
+                    title = stringResource(R.string.spatial_audio),
+                    value = tvOnOff(spatial),
+                    onClick = { AppSettings.setSpatialAudio(!spatial) },
                 )
             }
         },
     ) {
-        TvSetupButton("Continue", onClick = onContinue)
+        TvSetupButton(stringResource(R.string.tv_continue), onClick = onContinue)
     }
 }
 
@@ -333,7 +335,7 @@ private fun TvThemeSwatch(
             if (selected) {
                 Icon(
                     imageVector = Icons.Rounded.CheckCircle,
-                    contentDescription = "Selected",
+                    contentDescription = stringResource(R.string.selected),
                     tint = Color.White,
                     modifier = Modifier
                         .align(Alignment.TopEnd)
@@ -344,7 +346,7 @@ private fun TvThemeSwatch(
         }
         Spacer(modifier = Modifier.height(11.dp))
         Text(
-            text = option.title,
+            text = stringResource(option.title),
             style = TvType.CardTitle,
             color = if (focused || selected) TvGlass.TextPrimary else TvGlass.TextSecondary,
         )

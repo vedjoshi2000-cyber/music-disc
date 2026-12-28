@@ -2,6 +2,7 @@ package com.music.bitchord.connect
 
 import android.content.ComponentName
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
@@ -17,6 +18,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.music.bitchord.BuildConfig
 import com.music.bitchord.R
+import com.music.bitchord.auth.AuthStore
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.lyrics.LyricAlignment
 import com.music.bitchord.data.lyrics.LyricLine
@@ -45,6 +47,7 @@ import io.ktor.server.websocket.pingPeriod
 import io.ktor.server.websocket.timeout
 import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.CloseReason
+import io.ktor.websocket.DefaultWebSocketSession
 import io.ktor.websocket.Frame
 import io.ktor.websocket.close
 import io.ktor.websocket.readBytes
@@ -52,22 +55,23 @@ import io.ktor.websocket.readText
 import java.security.interfaces.ECPublicKey
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * BitChord Connect on the phone: the desktop app on the same network, as a
@@ -116,17 +120,18 @@ object LanConnect {
         }
     }
 
-    /** A desktop asking to pair; both screens show [code]. */
-    data class PairingRequest(val name: String, val platform: String, val form: String, val code: String)
-
     private val _peers = MutableStateFlow<List<Peer>>(emptyList())
     val peers: StateFlow<List<Peer>> = _peers.asStateFlow()
 
-    private val _pairing = MutableStateFlow<PairingRequest?>(null)
-    val pairing: StateFlow<PairingRequest?> = _pairing.asStateFlow()
+    private val question = OwnerQuestion()
+    val pairing: StateFlow<PairingRequest?> = question.shown
 
     private val _paired = MutableStateFlow<List<PairedDevice>>(emptyList())
     val paired: StateFlow<List<PairedDevice>> = _paired.asStateFlow()
+
+    /** Paired phones that say they don't know this TV: offered to pair again, by id. */
+    private val _strangers = MutableStateFlow<Set<String>>(emptySet())
+    val strangers: StateFlow<Set<String>> = _strangers.asStateFlow()
 
     private val _enabled = MutableStateFlow(false)
     /** Whether this phone can be found at all: off, or no secure storage to keep keys in. */
@@ -143,6 +148,10 @@ object LanConnect {
     /** That desktop's volume, 0..1, while it is the speaker. */
     val speakerVolume: StateFlow<Float?> = _speakerVolume.asStateFlow()
 
+    private val _arrivals = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    /** Another device has just sent its music here. */
+    val arrivals: SharedFlow<Unit> = _arrivals.asSharedFlow()
+
     private lateinit var app: Context
     private var store: ConnectStore? = null
     // Logged rather than thrown: nothing Connect does is worth the app.
@@ -156,7 +165,6 @@ object LanConnect {
     private var port = 0
     private var nsdListener: NsdManager.RegistrationListener? = null
     private val sessions = ConcurrentHashMap<String, Session>()
-    private var pairingDecision: CompletableDeferred<Boolean>? = null
 
     private var speaker: PcSpeaker? = null
 
@@ -199,14 +207,6 @@ object LanConnect {
         s.forget(id)
         _paired.value = s.paired()
         sessions[id]?.close("forgotten")
-    }
-
-    fun acceptPairing() = decidePairing(true)
-
-    fun declinePairing() = decidePairing(false)
-
-    private fun decidePairing(accept: Boolean) {
-        pairingDecision?.complete(accept)
     }
 
     // ---- The speaker: this phone driving a desktop ---------------------------------
@@ -265,6 +265,8 @@ object LanConnect {
     }
 
     private fun followPeer(id: String) {
+        // A TV is the speaker of its room: a song picked on it plays on it, until its owner says otherwise.
+        if (isTv()) return
         val peer = _peers.value.firstOrNull { it.id == id } ?: return
         val state = peer.state?.takeIf { it.active && it.playing } ?: return
         if (speaker?.active == true) return
@@ -480,6 +482,8 @@ object LanConnect {
             setAttribute("id", store?.deviceId)
             setAttribute("v", ConnectProtocol.VERSION.toString())
             setAttribute("platform", "android")
+            // What a TV looks for: a phone that can sign it in. See [SignInHandoff].
+            if (!isTv()) setAttribute("signin", "1")
         }
         val listener = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(info: NsdServiceInfo) {
@@ -550,7 +554,9 @@ object LanConnect {
                 session.run(ready = true)
             }
             is Frame.Text -> {
-                val offer = decode(next.readText()) as? PairOffer
+                val message = decode(next.readText())
+                if (message is SignInRequest) return answerSignIn(ws, s, hello, serverNonce, message)
+                val offer = message as? PairOffer
                     ?: return ws.close(CloseReason(CloseReason.Codes.PROTOCOL_ERROR, "pair"))
                 val key = pair(ws, s, hello, clientNonce, serverNonce, offer) ?: return
                 val session = Session(hello, ws, channelFor(key, clientNonce, serverNonce))
@@ -575,13 +581,11 @@ object LanConnect {
         serverNonce: ByteArray,
         offer: PairOffer,
     ): ByteArray? {
-        if (pairingDecision != null) {
+        if (!question.take()) {
             ws.sendText(ConnectError("busy"))
             ws.close(CloseReason(CloseReason.Codes.TRY_AGAIN_LATER, "busy"))
             return null
         }
-        val decision = CompletableDeferred<Boolean>()
-        pairingDecision = decision
         try {
             val own = ConnectCrypto.generateKeyPair()
             val ownPub = ConnectCrypto.encodePublic(own.public as ECPublicKey)
@@ -591,8 +595,9 @@ object LanConnect {
             ws.sendText(PairOffer(Base64.encodeToString(ownPub, Base64.NO_WRAP)))
             val shared = ConnectCrypto.agree(own, peer)
             val transcript = ConnectCrypto.transcript(hello.id, s.deviceId, clientNonce, serverNonce, clientPub, ownPub)
-            _pairing.value = PairingRequest(hello.name, hello.platform, hello.form, ConnectCrypto.pairingCode(shared, transcript))
-            val accepted = withTimeoutOrNull(90_000) { decision.await() } == true
+            val accepted = question.ask(
+                PairingRequest(hello.name, hello.platform, hello.form, ConnectCrypto.pairingCode(shared, transcript)),
+            )
             if (!accepted) {
                 ws.sendText(ConnectError("declined"))
                 ws.close(CloseReason(CloseReason.Codes.NORMAL, "declined"))
@@ -612,14 +617,73 @@ object LanConnect {
             _paired.value = s.paired()
             return key
         } finally {
-            _pairing.value = null
-            pairingDecision = null
+            question.release()
         }
+    }
+
+    /** A TV on this network asking to be signed in: the listener checks the code and says so, or nothing is sent. */
+    private suspend fun answerSignIn(
+        ws: DefaultWebSocketServerSession,
+        s: ConnectStore,
+        hello: Hello,
+        serverNonce: ByteArray,
+        request: SignInRequest,
+    ) {
+        val session = if (isTv()) null else AuthStore(app).activeSession
+        if (session == null) return ws.sendText(ConnectError("signed-out"))
+        if (!question.take()) return ws.sendText(ConnectError("busy"))
+        try {
+            SignInHandoff.answer(ws, hello, s.deviceId, serverNonce, request) { code ->
+                val asked = PairingRequest(hello.name, hello.platform, hello.form, code, signIn = true)
+                // The TV gave up: take the question down with it.
+                val hangUp = scope.launch {
+                    ws.closeReason.await()
+                    asked.decline()
+                }
+                val profile = session.profiles.firstOrNull { it.profileId == session.activeProfileId }
+                SignInAccount(session.cookie, profile?.pageId, profile?.dataSyncId, profile?.authUser)
+                    .takeIf { question.ask(asked) }
+                    .also { hangUp.cancel() }
+            }
+        } finally {
+            question.release()
+        }
+    }
+
+    // ---- Calling a phone, which only a TV does -----------------------------------------
+    //
+    // A phone listens and so does a TV, so between those two the TV is the one
+    // that calls. To the phone it is one more device it can play on and control.
+
+    /** Pairs with the phone on [ws]; false unless its owner accepted. [onCode] gets the code to show. */
+    internal suspend fun pairWithPhone(ws: DefaultWebSocketSession, onCode: (String) -> Unit): Boolean {
+        val s = store ?: return false
+        val phone = PhonePairing.ask(ws, s.deviceId, _name.value, onCode) ?: return false
+        s.remember(phone)
+        _paired.value = s.paired()
+        _strangers.update { it - phone.id }
+        return true
+    }
+
+    /** Runs the connection to a phone already paired, until it ends. */
+    internal suspend fun linkPhone(ws: DefaultWebSocketSession) {
+        val s = store ?: return
+        val nonce = ConnectCrypto.nonce()
+        ws.sendText(PhonePairing.hello(s.deviceId, _name.value, nonce))
+        val hello = (ws.incoming.receive() as? Frame.Text)?.let { decode(it.readText()) } as? Hello ?: return
+        val key = s.keyOf(hello.id) ?: return
+        // Only its word, and anyone on the network can say it: the key stays until the two pair again.
+        if (hello.known == false) return _strangers.update { it + hello.id }
+        _strangers.update { it - hello.id }
+        val (c2s, s2c) = ConnectCrypto.sessionKeys(key, nonce, Base64.decode(hello.nonce, Base64.NO_WRAP))
+        val session = Session(hello, ws, ConnectCrypto.Channel(sendKey = c2s, receiveKey = s2c))
+        session.send(Ready(_name.value))
+        session.run(ready = false)
     }
 
     private class Session(
         val hello: Hello,
-        val ws: DefaultWebSocketServerSession,
+        val ws: DefaultWebSocketSession,
         private val channel: ConnectCrypto.Channel,
     ) {
         val id: String get() = hello.id
@@ -699,6 +763,7 @@ object LanConnect {
     }
 
     private fun dispatch(from: String, message: ConnectMessage) {
+        if (isLettingGo(message, from, speaker?.takeIf { it.active }?.peerId)) return
         when (message) {
             is State -> {
                 val before = _peers.value.firstOrNull { it.id == from }?.state
@@ -716,10 +781,8 @@ object LanConnect {
             }
             is Load -> receiveLoad(from, message)
             is Control -> receiveControl(message)
-            is Release -> {
-                // The desktop took the music back from this phone.
-                if (speaker?.peerId != from || speaker?.active != true) withController { it.pause() }
-            }
+            // The desktop took the music back from this phone.
+            is Release -> withController { it.pause() }
             is DeviceInfo -> {
                 store?.rename(from, message.name)
                 _paired.value = store?.paired().orEmpty()
@@ -752,6 +815,7 @@ object LanConnect {
                 c.playSongs(songs, load.index.coerceIn(songs.indices))
                 c.seekTo(c.currentMediaItemIndex, load.positionMs.coerceAtLeast(0L))
                 if (!load.playing) c.pause()
+                _arrivals.tryEmit(Unit)
                 publishNow()
                 if (name != null) toast(app.getString(R.string.connect_now_playing_here, name))
             }
@@ -985,15 +1049,20 @@ object LanConnect {
 
     // ---- Helpers -------------------------------------------------------------------------
 
-    private fun form(): String =
-        if (app.resources.configuration.smallestScreenWidthDp >= 600) "tablet" else "phone"
+    private fun isTv(): Boolean = app.packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+
+    private fun form(): String = when {
+        isTv() -> "tv"
+        app.resources.configuration.smallestScreenWidthDp >= 600 -> "tablet"
+        else -> "phone"
+    }
 
     private fun decode(text: String): ConnectMessage? =
         runCatching { ConnectProtocol.json.decodeFromString(ConnectMessage.serializer(), text) }
             .onFailure { Log.d(TAG, "unreadable frame: ${it.message}") }
             .getOrNull()
 
-    private suspend fun DefaultWebSocketServerSession.sendText(message: ConnectMessage) {
+    private suspend fun DefaultWebSocketSession.sendText(message: ConnectMessage) {
         send(Frame.Text(ConnectProtocol.json.encodeToString(ConnectMessage.serializer(), message)))
     }
 
@@ -1005,6 +1074,14 @@ object LanConnect {
         main.post { Toast.makeText(app, message, Toast.LENGTH_SHORT).show() }
     }
 }
+
+/**
+ * A device that was following this one lets go with a pause and a Release when it
+ * is handed the music: obeyed, they would come back to it as the pause of the song
+ * it was just given. [playingOn] is the device this one's music plays on.
+ */
+internal fun isLettingGo(message: ConnectMessage, from: String, playingOn: String?): Boolean =
+    from == playingOn && (message is Release || message is Control && message.action == "pause")
 
 /** What a desktop needs to find and show one of this phone's tracks. */
 internal fun Song.toConnect() = ConnectTrack(

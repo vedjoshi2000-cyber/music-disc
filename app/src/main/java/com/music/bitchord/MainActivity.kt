@@ -6395,18 +6395,19 @@ private fun BitChordApp(
             )
         }
 
-        // A PC on this network asking to pair (BitChord Connect): both screens
+        // A PC on this network asking to pair (BitChord Connect), or a TV asking
+        // to be signed in: both screens
         // show the same six digits, and the listener says whether they match.
         val connectPairing by com.music.bitchord.connect.LanConnect.pairing.collectAsStateWithLifecycle()
         connectPairing?.let { request ->
             ConfirmationAlert(
                 hazeState = hazeState,
-                title = stringResource(R.string.connect_pair_title, request.name),
+                title = stringResource(if (request.signIn) R.string.connect_sign_in_title else R.string.connect_pair_title, request.name),
                 description = request.code.chunked(3).joinToString(" ") + "\n\n" +
-                    stringResource(R.string.connect_pair_body, request.name),
-                confirmLabel = stringResource(R.string.connect_pair_accept),
-                onConfirm = com.music.bitchord.connect.LanConnect::acceptPairing,
-                onDismiss = com.music.bitchord.connect.LanConnect::declinePairing,
+                    stringResource(if (request.signIn) R.string.connect_sign_in_body else R.string.connect_pair_body, request.name),
+                confirmLabel = stringResource(if (request.signIn) R.string.sign_in else R.string.connect_pair_accept),
+                onConfirm = request::accept,
+                onDismiss = request::decline,
             )
         }
 

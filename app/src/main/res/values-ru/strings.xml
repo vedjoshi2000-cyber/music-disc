@@ -1793,6 +1793,8 @@
     <string name="connect_pair_body">Убедитесь, что на %1$s показан такой же код. Сопряжённые устройства в вашей сети могут управлять воспроизведением и копировать дополнения.</string>
     <string name="connect_pair_accept">Сопрячь</string>
     <string name="connect_pair_decline">Не сейчас</string>
+    <string name="connect_sign_in_title">Войти на %1$s?</string>
+    <string name="connect_sign_in_body">Этот телевизор хочет использовать ваш аккаунт YouTube Music. Подтверждайте, только если это начали вы и %1$s тоже показывает этот код.</string>
     <string name="connect_playing_on">Играет на %1$s</string>
     <string name="connect_to_pc">Подключиться к ПК</string>
     <string name="connect_subtitle">Воспроизведение в BitChord на компьютере по Wi-Fi, через точку доступа или USB</string>

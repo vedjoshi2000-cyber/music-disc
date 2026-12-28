@@ -1516,6 +1516,8 @@
     <string name="connect_pair_body">بررسی کنید که %1$s هم همین کد را نشان دهد. دستگاه‌های جفت‌شده در شبکهٔ شما می‌توانند پخش را کنترل کنند و افزونه‌ها را کپی کنند.</string>
     <string name="connect_pair_accept">جفت کردن</string>
     <string name="connect_pair_decline">فعلاً نه</string>
+    <string name="connect_sign_in_title">ورود به حساب در %1$s؟</string>
+    <string name="connect_sign_in_body">این تلویزیون می‌خواهد از حساب YouTube Music شما استفاده کند. فقط اگر خودتان این کار را شروع کرده‌اید و %1$s هم این کد را نشان می‌دهد تأیید کنید.</string>
     <string name="connect_playing_on">در حال پخش روی %1$s</string>
     <string name="connect_to_pc">اتصال به رایانه</string>
     <string name="connect_subtitle">پخش در BitChord دسکتاپ از طریق Wi-Fi، هات‌اسپات یا USB</string>

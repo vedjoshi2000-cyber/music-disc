@@ -2,6 +2,7 @@ package com.music.bitchord.data.settings
 
 import android.content.SharedPreferences
 import android.os.SystemClock
+import com.music.bitchord.R
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -54,20 +55,10 @@ object TvPinThrottle {
         }
     }
 
-    /**
-     * Formats duration in seconds into human-readable text like Apple
-     * (e.g. "10 seconds", "30 seconds", "1 minute", "2 minutes", "3 minutes").
-     */
-    fun formatDuration(seconds: Int): String {
-        return when {
-            seconds <= 1 -> "1 second"
-            seconds < 60 -> "$seconds seconds"
-            else -> {
-                val mins = kotlin.math.ceil(seconds / 60.0).toInt()
-                if (mins <= 1) "1 minute" else "$mins minutes"
-            }
-        }
-    }
+    /** How to show a wait: the unit's string and the amount to put in it, with minutes rounded up. */
+    fun displayDuration(seconds: Int): Pair<Int, Int> =
+        if (seconds < 60) R.string.seconds_short to seconds.coerceAtLeast(1)
+        else R.string.minutes_short to kotlin.math.ceil(seconds / 60.0).toInt()
 
     /**
      * Returns remaining delay in milliseconds, or 0 if not currently in cooldown.

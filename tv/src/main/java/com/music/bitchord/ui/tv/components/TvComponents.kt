@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -23,15 +24,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,10 +44,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -56,10 +65,12 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
+import com.music.bitchord.R
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.ui.tv.theme.TvGlass
 import com.music.bitchord.ui.tv.theme.TvType
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -232,6 +243,7 @@ fun TvCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center,
+                    modifier = Modifier.tvMarquee(focused),
                 )
                 if (!subtitle.isNullOrBlank()) {
                     Text(
@@ -241,6 +253,7 @@ fun TvCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
+                        modifier = Modifier.tvMarquee(focused),
                     )
                 }
             }
@@ -266,6 +279,8 @@ fun TvButton(
     isPrimary: Boolean = false,
     enabled: Boolean = true,
     destructive: Boolean = false,
+    /** Shows [icon] alone; [text] is still what TalkBack reads. */
+    iconOnly: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
@@ -288,15 +303,20 @@ fun TvButton(
                 },
             )
             .tvClick(interaction, enabled = enabled, onClick = onClick)
-            .padding(horizontal = 21.dp, vertical = 9.dp),
+            .padding(horizontal = if (iconOnly) 13.dp else 21.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
         if (icon != null) {
-            Icon(imageVector = icon, contentDescription = null, tint = content, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(7.dp))
+            Icon(
+                imageVector = icon,
+                contentDescription = text.takeIf { iconOnly },
+                tint = content,
+                modifier = Modifier.size(if (iconOnly) 18.dp else 16.dp),
+            )
+            if (!iconOnly) Spacer(modifier = Modifier.width(7.dp))
         }
-        Text(text = text, style = TvType.Body.copy(fontWeight = FontWeight.W600), color = content, maxLines = 1)
+        if (!iconOnly) Text(text = text, style = TvType.Body.copy(fontWeight = FontWeight.W600), color = content, maxLines = 1)
     }
 }
 
@@ -317,7 +337,7 @@ fun TvErrorState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Text(text = "Couldn't Load", style = TvType.Title.copy(fontSize = 19.sp), color = TvGlass.TextPrimary)
+        Text(text = stringResource(R.string.tv_couldnt_load), style = TvType.Title.copy(fontSize = 19.sp), color = TvGlass.TextPrimary)
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = message,
@@ -327,7 +347,7 @@ fun TvErrorState(
             modifier = Modifier.widthIn(max = 416.dp),
         )
         Spacer(modifier = Modifier.height(19.dp))
-        TvButton(text = "Try Again", onClick = onRetry)
+        TvButton(text = stringResource(R.string.try_again), onClick = onRetry)
     }
 }
 
@@ -370,6 +390,23 @@ fun TvEmptyState(
 // Alerts
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** A full-screen window that keeps the Interface Size: on its own, one starts over at the system's density. */
+@Composable
+internal fun TvDialogWindow(onDismissRequest: () -> Unit, content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(
+            dismissOnBackPress = true,
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false,
+        ),
+    ) {
+        CompositionLocalProvider(LocalDensity provides density, content = content)
+    }
+}
+
 /**
  * The tvOS alert: the app dims away and the alert's content floats centred
  * over it — title, an optional message, then its controls. No card, no border.
@@ -392,18 +429,11 @@ fun TvDialog(
         label = "tvDialogIn",
     )
 
-    Dialog(
-        onDismissRequest = onDismissRequest,
-        properties = DialogProperties(
-            dismissOnBackPress = true,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
-    ) {
+    TvDialogWindow(onDismissRequest) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .tvFreshPressOnly()
                 .graphicsLayer { alpha = progress }
                 .background(Color(0xF2111113)),
             contentAlignment = Alignment.Center,
@@ -416,6 +446,8 @@ fun TvDialog(
                         scaleX = s
                         scaleY = s
                     }
+                    // A tall dialog at a large Interface Size is taller than the screen.
+                    .verticalScroll(rememberScrollState())
                     .padding(vertical = 26.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -462,16 +494,31 @@ fun TvDialogButton(
     )
 }
 
-/** A rounded group of list rows inside an alert — menus, pickers, settings sheets. */
+/** Text too long for its page, on a screen of its own. Up and Down scroll it. */
 @Composable
-fun TvDialogList(
-    modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(13.dp),
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
-        content = content,
-    )
+internal fun TvReadingDialog(title: String, text: String, onDismiss: () -> Unit) {
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val step = with(LocalDensity.current) { 115.dp.toPx() }
+    TvDialog(title = title, width = 608.dp, onDismissRequest = onDismiss) {
+        Text(
+            text = text,
+            style = TvType.Body.copy(fontWeight = FontWeight.W400, lineHeight = 23.sp),
+            color = TvGlass.TextPrimary,
+            modifier = Modifier
+                .heightIn(max = 352.dp)
+                .tvInitialFocus()
+                .onKeyEvent { event ->
+                    val by = when (event.nativeKeyEvent.keyCode) {
+                        android.view.KeyEvent.KEYCODE_DPAD_DOWN -> step
+                        android.view.KeyEvent.KEYCODE_DPAD_UP -> -step
+                        else -> return@onKeyEvent false
+                    }
+                    if (event.type == KeyEventType.KeyDown) scope.launch { scroll.animateScrollBy(by) }
+                    true
+                }
+                .focusable()
+                .verticalScroll(scroll),
+        )
+    }
 }

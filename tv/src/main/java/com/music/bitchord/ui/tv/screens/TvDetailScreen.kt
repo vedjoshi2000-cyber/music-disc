@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -38,11 +39,14 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.session.MediaController
+import com.music.bitchord.R
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.DetailPage
 import com.music.bitchord.data.model.Song
@@ -58,6 +62,7 @@ import com.music.bitchord.ui.tv.components.TvChromeScrollEffect
 import com.music.bitchord.ui.tv.components.TvEmptyState
 import com.music.bitchord.ui.tv.components.TvErrorState
 import com.music.bitchord.ui.tv.components.TvLockup
+import com.music.bitchord.ui.tv.components.tvCover
 import com.music.bitchord.ui.tv.components.TvShelf
 import com.music.bitchord.ui.tv.components.TvShelfTitle
 import com.music.bitchord.ui.tv.components.TvSongRow
@@ -85,6 +90,7 @@ fun TvDetailScreen(
 ) {
     val detailStack by viewModel.detailStack.collectAsState()
     val page = detailStack.lastOrNull { it.browseId == browseId }
+    val signedIn by viewModel.signedIn.collectAsState()
     val scope = rememberCoroutineScope()
     var menuSong by remember { mutableStateOf<Song?>(null) }
 
@@ -109,6 +115,7 @@ fun TvDetailScreen(
     if ((page?.type ?: type) == BrowseType.ARTIST) {
         TvArtistContent(
             page = page,
+            canSubscribe = signedIn,
             title = page?.title ?: initialTitle,
             artworkUrl = page?.thumbnailUrl ?: initialThumbnailUrl,
             playingId = playerState.song?.videoId,
@@ -205,7 +212,8 @@ private fun TvReleaseContent(
                 },
             contentPadding = PaddingValues(top = TvDimensions.ContentTop + 5.dp, bottom = 45.dp),
         ) {
-            item(key = "header") {
+            // A link that failed has no name or cover: only the message is worth showing.
+            if (songsState !is UiState.Error || title.isNotBlank()) item(key = "header") {
                 TvReleaseHeader(
                     title = title,
                     subtitle = subtitle,
@@ -213,6 +221,7 @@ private fun TvReleaseContent(
                     summary = songs.summary(),
                     description = page?.description,
                     canPlay = songs.isNotEmpty(),
+                    showActions = songsState !is UiState.Error,
                     onPlay = { onPlay(songs, 0) },
                     onShuffle = { onShuffle(songs) },
                     onActionsFocused = { scope.launch { listState.animateScrollToItem(0) } },
@@ -226,22 +235,26 @@ private fun TvReleaseContent(
                     }
                 }
                 is UiState.Error -> item(key = "error") {
-                    if (songsState.message.contains("permission", ignoreCase = true)) {
+                    if (songsState.message == stringResource(R.string.storage_required_read)) {
                         TvEmptyState(
-                            title = "Allow Access to Music",
-                            message = "BitChord needs permission to read music on this TV and on connected USB drives.",
+                            title = stringResource(R.string.tv_allow_access_title),
+                            message = stringResource(R.string.tv_allow_access_message),
                             modifier = Modifier.height(224.dp),
-                            action = { TvButton(text = "Allow Access", onClick = onRequestPermission) },
+                            action = { TvButton(text = stringResource(R.string.lock_screen_player_permission), onClick = onRequestPermission) },
                         )
                     } else {
-                        TvErrorState(message = songsState.message, onRetry = onRetry, modifier = Modifier.height(224.dp))
+                        TvErrorState(
+                            message = songsState.message,
+                            onRetry = onRetry,
+                            modifier = if (title.isBlank()) Modifier.fillParentMaxHeight(0.8f) else Modifier.height(224.dp),
+                        )
                     }
                 }
                 is UiState.Success -> if (songs.isEmpty()) {
                     item(key = "empty") {
                         TvEmptyState(
-                            title = "No Songs",
-                            message = "There's nothing to play here yet.",
+                            title = stringResource(R.string.tv_no_songs),
+                            message = stringResource(R.string.tv_nothing_to_play),
                             modifier = Modifier.height(208.dp),
                         )
                     }
@@ -264,7 +277,7 @@ private fun TvReleaseContent(
             // the playlist's own — as the phone does.
             if (suggested.isNotEmpty()) {
                 item(key = "suggestedTitle") {
-                    TvShelfTitle(title = "Suggestions", modifier = Modifier.padding(top = 24.dp, bottom = 6.dp))
+                    TvShelfTitle(title = stringResource(R.string.suggested), modifier = Modifier.padding(top = 24.dp, bottom = 6.dp))
                 }
                 itemsIndexed(suggested, key = { index, song -> "s:${song.videoId}#$index" }) { index, song ->
                     TvTrackLine(
@@ -291,10 +304,11 @@ private fun TvReleaseContent(
                         TvLockup(
                             title = item.title,
                             subtitle = item.subtitle,
-                            artworkUrl = item.thumbnailUrl,
+                            artworkUrl = tvCover(item),
                             circle = item.browseId?.startsWith("UC") == true,
                             width = 131.dp,
                             onClick = { openShelfItem(item, { song -> onPlay(listOf(song), 0) }, onNavigateToDetail) },
+                            onLongClick = item.toSong()?.let { song -> { onSongMenu(song) } },
                         )
                     }
                 }
@@ -312,6 +326,7 @@ private fun TvReleaseHeader(
     summary: String?,
     description: String?,
     canPlay: Boolean,
+    showActions: Boolean,
     onPlay: () -> Unit,
     onShuffle: () -> Unit,
     onActionsFocused: () -> Unit,
@@ -356,23 +371,25 @@ private fun TvReleaseHeader(
                 Text(text = summary, style = TvType.Callout, color = TvGlass.TextSecondary, maxLines = 1)
             }
             if (!description.isNullOrBlank()) {
-                Spacer(Modifier.height(10.dp))
-                Text(
+                TvAbout(
+                    title = title,
                     text = description,
-                    style = TvType.Callout,
-                    color = TvGlass.TextSecondary,
+                    stats = emptyList(),
                     maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 512.dp),
+                    alwaysFocusable = false,
+                    // Its own padding is outside the column's edge, so the text lines up.
+                    modifier = Modifier.offset(x = (-13).dp).widthIn(max = 538.dp),
                 )
             }
-            Spacer(Modifier.height(19.dp))
-            TvActionRow(
-                canPlay = canPlay,
-                onPlay = onPlay,
-                onShuffle = onShuffle,
-                onFocused = onActionsFocused,
-            )
+            if (showActions) {
+                Spacer(Modifier.height(if (description.isNullOrBlank()) 19.dp else 6.dp))
+                TvActionRow(
+                    canPlay = canPlay,
+                    onPlay = onPlay,
+                    onShuffle = onShuffle,
+                    onFocused = onActionsFocused,
+                )
+            }
         }
     }
 }
@@ -411,6 +428,7 @@ private fun TvTrackLine(
 }
 
 /** "12 songs, 45 minutes" — from the tracks' own durations. */
+@Composable
 private fun List<Song>.summary(): String? {
     if (isEmpty()) return null
     val totalSeconds = sumOf { song ->
@@ -420,11 +438,16 @@ private fun List<Song>.summary(): String? {
             ?.fold(0L) { acc, part -> acc * 60 + part }
             ?: 0L
     }
-    val count = if (size == 1) "1 song" else "$size songs"
-    val minutes = totalSeconds / 60
+    val count = pluralStringResource(R.plurals.song_count_plural, size, size)
+    val minutes = (totalSeconds / 60).toInt()
     return when {
         totalSeconds <= 0 -> count
-        minutes >= 60 -> "$count, ${minutes / 60} hr ${minutes % 60} min"
-        else -> "$count, $minutes minutes"
+        minutes >= 60 -> stringResource(
+            R.string.song_count_with_hours_minutes,
+            count,
+            pluralStringResource(R.plurals.hour_count, minutes / 60, minutes / 60),
+            minutes % 60,
+        )
+        else -> stringResource(R.string.song_count_with_duration, count, pluralStringResource(R.plurals.minute_count, minutes, minutes))
     }
 }

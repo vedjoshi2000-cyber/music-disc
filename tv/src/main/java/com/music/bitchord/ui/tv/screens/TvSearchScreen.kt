@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.tv.screens
 
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,11 +30,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.media3.session.MediaController
+import com.music.bitchord.R
 import com.music.bitchord.data.model.BrowseItem
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.EntityType
@@ -41,6 +47,7 @@ import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchHistoryEntity
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.model.toSong
 import com.music.bitchord.data.model.UiState
 import com.music.bitchord.playback.playSongs
 import com.music.bitchord.ui.MainViewModel
@@ -51,21 +58,23 @@ import com.music.bitchord.ui.tv.components.TvEmptyState
 import com.music.bitchord.ui.tv.components.TvErrorState
 import com.music.bitchord.ui.tv.components.TvListRow
 import com.music.bitchord.ui.tv.components.TvLockup
+import com.music.bitchord.ui.tv.components.tvCover
 import com.music.bitchord.ui.tv.components.TvSegmented
 import com.music.bitchord.ui.tv.components.TvShelf
 import com.music.bitchord.ui.tv.components.TvShelfTitle
 import com.music.bitchord.ui.tv.components.TvSongRow
 import com.music.bitchord.ui.tv.components.TvTextField
+import com.music.bitchord.ui.tv.components.TvVoiceSearchAction
 import com.music.bitchord.ui.tv.dialogs.TvSongMenu
 import com.music.bitchord.ui.tv.theme.TvDimensions
 import kotlinx.coroutines.launch
 
 private val SearchFilters = listOf(
-    SearchFilter.ALL,
-    SearchFilter.SONGS,
-    SearchFilter.ALBUMS,
-    SearchFilter.ARTISTS,
-    SearchFilter.PLAYLISTS,
+    SearchFilter.ALL to R.string.tv_filter_all,
+    SearchFilter.SONGS to R.string.songs,
+    SearchFilter.ALBUMS to R.string.albums,
+    SearchFilter.ARTISTS to R.string.artists,
+    SearchFilter.PLAYLISTS to R.string.playlists,
 )
 
 @Composable
@@ -85,6 +94,7 @@ fun TvSearchScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
     var menuSong by remember { mutableStateOf<Song?>(null) }
+    val microphone = remember { FocusRequester() }
 
     val listState = rememberLazyListState()
     TvChromeScrollEffect(listState)
@@ -145,27 +155,41 @@ fun TvSearchScreen(
     ) {
         item(key = "field") {
             Column(
-                modifier = Modifier.padding(horizontal = TvDimensions.SafeMarginHorizontal),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = TvDimensions.SafeMarginHorizontal),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                TvTextField(
-                    value = query,
-                    onValueChange = viewModel::onQueryChange,
-                    placeholder = "Artists, Songs, Albums and More",
-                    leadingIcon = Icons.Rounded.Search,
-                    imeAction = ImeAction.Search,
-                    onImeAction = {
-                        keyboard?.hide()
-                        viewModel.submitSearch()
-                    },
-                    modifier = Modifier.widthIn(max = 576.dp),
-                )
+                // Lands on the microphone: the field raises the keyboard as soon as it has focus.
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = 576.dp)
+                        .focusProperties { onEnter = { runCatching { microphone.requestFocus() } } }
+                        .focusGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TvVoiceSearchAction(
+                        onQuery = viewModel::searchFor,
+                        modifier = Modifier.height(43.dp).focusRequester(microphone),
+                    )
+                    TvTextField(
+                        value = query,
+                        onValueChange = viewModel::onQueryChange,
+                        placeholder = stringResource(R.string.search_hint),
+                        leadingIcon = Icons.Rounded.Search,
+                        imeAction = ImeAction.Search,
+                        onImeAction = {
+                            keyboard?.hide()
+                            viewModel.submitSearch()
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 if (resultsState != null) {
                     Spacer(modifier = Modifier.height(14.dp))
                     TvSegmented(
-                        options = SearchFilters.map { it.label },
-                        selectedIndex = SearchFilters.indexOf(filter).coerceAtLeast(0),
-                        onSelect = { viewModel.onFilterChange(SearchFilters[it]) },
+                        options = SearchFilters.map { stringResource(it.second) },
+                        selectedIndex = SearchFilters.indexOfFirst { it.first == filter }.coerceAtLeast(0),
+                        onSelect = { viewModel.onFilterChange(SearchFilters[it].first) },
                     )
                 }
                 Spacer(modifier = Modifier.height(11.dp))
@@ -199,18 +223,12 @@ fun TvSearchScreen(
                             EntityType.TRACK -> null
                             else -> BrowseType.OTHER
                         }
+                        val song = entity.tvSong()
                         when {
                             type != null -> onNavigateToDetail(entity.id, entity.title, entity.subtitle, entity.artworkUrl, type)
+                            song != null -> playSong(song)
                             // A typed query with nothing behind it: run it again.
-                            entity.id.startsWith("q:") || entity.id.isBlank() -> viewModel.searchFor(entity.title)
-                            else -> playSong(
-                                Song(
-                                    videoId = entity.id,
-                                    title = entity.title,
-                                    artist = entity.subtitle,
-                                    thumbnailUrl = entity.artworkUrl,
-                                ),
-                            )
+                            else -> viewModel.searchFor(entity.title)
                         }
                     },
                     onClearHistory = viewModel::clearSearchHistory,
@@ -227,8 +245,8 @@ fun TvSearchScreen(
             is UiState.Success -> if (deduped.isEmpty()) {
                 item(key = "empty") {
                     TvEmptyState(
-                        title = "No Results",
-                        message = "Nothing matched “$query”. Check the spelling or try other words.",
+                        title = stringResource(R.string.no_results),
+                        message = stringResource(R.string.nothing_matches, query),
                         modifier = Modifier.height(256.dp),
                     )
                 }
@@ -270,8 +288,8 @@ private fun LazyListScope.idleContent(
     if (history.isEmpty()) {
         item(key = "idleEmpty") {
             TvEmptyState(
-                title = "Search BitChord",
-                message = "Find songs, albums, artists and playlists.",
+                title = stringResource(R.string.search),
+                message = stringResource(R.string.search_empty),
                 modifier = Modifier.height(240.dp),
             )
         }
@@ -279,8 +297,8 @@ private fun LazyListScope.idleContent(
     }
     item(key = "recentTitle") {
         TvShelfTitle(
-            title = "Recent Searches",
-            trailing = { TvButton(text = "Clear", onClick = onClearHistory) },
+            title = stringResource(R.string.recent_searches),
+            trailing = { TvButton(text = stringResource(R.string.clear), onClick = onClearHistory) },
             modifier = Modifier.padding(top = 6.dp, bottom = 5.dp),
         )
     }
@@ -290,7 +308,7 @@ private fun LazyListScope.idleContent(
             TvLockup(
                 title = entity.title,
                 subtitle = entity.subtitle.takeIf { it.isNotBlank() },
-                artworkUrl = entity.artworkUrl,
+                artworkUrl = tvCover(entity.tvSong()) ?: entity.artworkUrl,
                 circle = entity.entityType == EntityType.ARTIST,
                 width = Dp.Unspecified,
                 onClick = { onHistory(entity) },
@@ -299,6 +317,10 @@ private fun LazyListScope.idleContent(
         }
     }
 }
+
+/** The history doesn't say what is a video, but only a video has a still for a cover. */
+private fun SearchHistoryEntity.tvSong(): Song? =
+    toSong()?.takeIf { it.videoId.isNotBlank() }?.copy(isVideo = "ytimg.com/" in artworkUrl.orEmpty())
 
 /** Columns in Search's grids: the recent searches and a single-kind result list. */
 private const val GridColumns = 5
@@ -329,24 +351,24 @@ private fun LazyListScope.groupedResults(
     val browse = results.filterIsInstance<SearchResult.Browse>().map { it.item }
 
     item(key = "top") {
-        TvShelf(title = "Top Results", items = results.take(10), key = { it.resultKey() }) { result ->
+        TvShelf(title = stringResource(R.string.tv_top_results), items = results.take(10), key = { it.resultKey() }) { result ->
             ResultLockup(result, onPlaySong, onOpen, onSongMenu)
         }
     }
     if (songs.isNotEmpty()) {
-        item(key = "songsTitle") { TvShelfTitle(title = "Songs") }
+        item(key = "songsTitle") { TvShelfTitle(title = stringResource(R.string.songs)) }
         songGrid(songs.take(12), onPlaySong, onSongMenu, keyPrefix = "song")
     }
     listOf(
-        BrowseType.ARTIST to "Artists",
-        BrowseType.ALBUM to "Albums",
-        BrowseType.PLAYLIST to "Playlists",
-        BrowseType.OTHER to "More",
+        BrowseType.ARTIST to R.string.artists,
+        BrowseType.ALBUM to R.string.albums,
+        BrowseType.PLAYLIST to R.string.playlists,
+        BrowseType.OTHER to R.string.more,
     ).forEach { (type, title) ->
         val group = browse.filter { it.type == type }
         if (group.isNotEmpty()) {
             item(key = "group:$type") {
-                TvShelf(title = title, items = group, key = { it.browseId }) { item ->
+                TvShelf(title = stringResource(title), items = group, key = { it.browseId }) { item ->
                     TvLockup(
                         title = item.title,
                         subtitle = if (type == BrowseType.ARTIST) null else item.subtitle,
@@ -361,6 +383,9 @@ private fun LazyListScope.groupedResults(
     }
 }
 
+/** Whether a filter's results are drawn as a song list; a lone album is not. */
+internal fun mostlySongs(songs: Int, results: Int): Boolean = songs * 2 > results
+
 /** One kind only: songs as a three-column list, everything else as a grid of lockups. */
 private fun LazyListScope.filteredResults(
     results: List<SearchResult>,
@@ -369,7 +394,7 @@ private fun LazyListScope.filteredResults(
     onSongMenu: (Song) -> Unit,
 ) {
     val songs = results.mapNotNull { it.song() }
-    if (songs.size >= results.size / 2) {
+    if (mostlySongs(songs.size, results.size)) {
         songGrid(songs, onPlaySong, onSongMenu, keyPrefix = "fsong")
         return
     }
@@ -427,7 +452,7 @@ private fun ResultLockup(
         TvLockup(
             title = song.title,
             subtitle = song.artist,
-            artworkUrl = song.thumbnailUrl,
+            artworkUrl = tvCover(song),
             width = 131.dp,
             onClick = { onPlaySong(song) },
             onLongClick = { onSongMenu(song) },

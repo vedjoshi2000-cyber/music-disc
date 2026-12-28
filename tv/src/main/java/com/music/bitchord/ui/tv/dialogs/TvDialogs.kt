@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.KeyEvent
+import android.webkit.WebView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
@@ -49,7 +50,6 @@ import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -57,7 +57,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,35 +71,40 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.music.bitchord.BuildConfig
+import com.music.bitchord.R
 import com.music.bitchord.auth.GoogleAccountSession
 import com.music.bitchord.auth.WebSessionMode
 import com.music.bitchord.auth.YouTubeProfile
+import com.music.bitchord.connect.ConnectError
+import com.music.bitchord.connect.SignInAccount
 import com.music.bitchord.data.lyrics.LyricsSource
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.TvPinThrottle
 import com.music.bitchord.data.settings.TvSettings
+import com.music.bitchord.ui.tv.components.tvOnOff
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import com.music.bitchord.ui.MainViewModel
 import com.music.bitchord.ui.configureTvSignInWebView
 import com.music.bitchord.ui.onSignedIn
 import com.music.bitchord.ui.tv.TvAppMark
-import com.music.bitchord.ui.tv.auth.TvAuthServer
-import com.music.bitchord.ui.tv.auth.TvQrCodeView
+import com.music.bitchord.ui.tv.auth.TvPhone
+import com.music.bitchord.ui.tv.auth.TvPhones
 import com.music.bitchord.ui.tv.components.TvActivityIndicator
 import com.music.bitchord.ui.tv.components.TvArtwork
 import com.music.bitchord.ui.tv.components.TvButton
 import com.music.bitchord.ui.tv.components.TvDialog
 import com.music.bitchord.ui.tv.components.TvDialogButton
+import com.music.bitchord.ui.tv.components.TvDialogWindow
 import com.music.bitchord.ui.tv.components.TvListRow
 import com.music.bitchord.ui.tv.components.TvTextField
 import com.music.bitchord.ui.tv.components.tvClick
@@ -112,8 +116,6 @@ import com.music.bitchord.ui.tv.display.TvRefreshRatePreference
 import com.music.bitchord.ui.tv.personalization.AppThemeOption
 import com.music.bitchord.ui.tv.theme.TvGlass
 import com.music.bitchord.ui.tv.theme.TvType
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 
 private tailrec fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -129,8 +131,6 @@ fun TvAccountDialog(
     viewModel: MainViewModel,
     onDismiss: () -> Unit,
     onSignOut: () -> Unit = {},
-    /** Offer signing in with a phone (QR). Off goes straight to signing in on the TV. */
-    allowPhoneSignIn: Boolean = false,
 ) {
     val googleAccounts by viewModel.googleAccounts.collectAsState()
     val activeAccountId by viewModel.activeAccountId.collectAsState()
@@ -141,21 +141,17 @@ fun TvAccountDialog(
         mutableStateOf(
             if (googleAccounts.isNotEmpty() || signedIn) {
                 AccountDialogMode.Profiles
-            } else if (allowPhoneSignIn) {
-                AccountDialogMode.SignInChoose
             } else {
-                AccountDialogMode.SignInTv
+                AccountDialogMode.SignInChoose
             }
         )
     }
 
     val backFromSignIn: () -> Unit = {
-        if (googleAccounts.isNotEmpty() || signedIn) {
-            mode = AccountDialogMode.Profiles
-        } else if (allowPhoneSignIn) {
-            mode = AccountDialogMode.SignInChoose
-        } else {
-            onDismiss()
+        when {
+            googleAccounts.isNotEmpty() || signedIn -> mode = AccountDialogMode.Profiles
+            mode == AccountDialogMode.SignInChoose -> onDismiss()
+            else -> mode = AccountDialogMode.SignInChoose
         }
     }
 
@@ -179,32 +175,36 @@ fun TvAccountDialog(
             )
         }
         AccountDialogMode.SignInChoose -> TvDialog(
-            title = "Sign In to YouTube Music",
-            message = "Your library, playlists and recommendations follow your account.",
+            title = stringResource(R.string.sign_in_youtube_music),
+            message = stringResource(R.string.tv_account_blurb),
             onDismissRequest = backFromSignIn,
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 TvListRow(
-                    title = "Sign In on This TV",
-                    subtitle = "Use the remote to sign in to Google.",
-                    leadingIcon = Icons.Rounded.Tv,
+                    title = stringResource(R.string.tv_sign_in_phone),
+                    subtitle = stringResource(R.string.tv_sign_in_phone_detail),
+                    leadingIcon = Icons.Rounded.PhoneAndroid,
                     modifier = Modifier.tvInitialFocus(),
-                    onClick = { mode = AccountDialogMode.SignInTv },
+                    onClick = { mode = AccountDialogMode.SignInPhone },
                 )
                 TvListRow(
-                    title = "Sign In with Your Phone",
-                    subtitle = "Scan a code with a phone on the same Wi-Fi.",
-                    leadingIcon = Icons.Rounded.PhoneAndroid,
-                    onClick = { mode = AccountDialogMode.SignInPhone },
+                    title = stringResource(R.string.tv_sign_in_here),
+                    subtitle = stringResource(R.string.tv_sign_in_here_detail),
+                    leadingIcon = Icons.Rounded.Tv,
+                    onClick = { mode = AccountDialogMode.SignInTv },
                 )
             }
             Spacer(modifier = Modifier.height(14.dp))
             TvDialogButton(
-                text = if (googleAccounts.isNotEmpty() || signedIn) "Back" else "Not Now",
+                text = if (googleAccounts.isNotEmpty() || signedIn) stringResource(R.string.back) else stringResource(R.string.listen_together_not_now),
                 onClick = backFromSignIn,
             )
         }
-        AccountDialogMode.SignInPhone -> TvPhoneSignIn(viewModel = viewModel, onBack = backFromSignIn)
+        AccountDialogMode.SignInPhone -> TvPhoneSignIn(
+            viewModel = viewModel,
+            onBack = backFromSignIn,
+            onSignedIn = onDismiss,
+        )
         AccountDialogMode.SignInTv -> TvGoogleSignIn(
             viewModel = viewModel,
             onBack = backFromSignIn,
@@ -229,7 +229,9 @@ private fun TvProfileSwitcher(
     var unlockError by remember { mutableStateOf<String?>(null) }
     var unlockSettingsError by remember { mutableStateOf<String?>(null) }
 
-    val allProfiles = remember(googleAccounts) {
+    val incorrectPin = stringResource(R.string.tv_pin_incorrect)
+    val personalName = stringResource(R.string.personal)
+    val allProfiles = remember(googleAccounts, personalName) {
         googleAccounts.flatMap { account ->
             if (account.profiles.isNotEmpty()) {
                 val personal = account.profiles.filterNot { it.isBrandAccount }
@@ -239,7 +241,7 @@ private fun TvProfileSwitcher(
                 listOf(
                     account to YouTubeProfile(
                         profileId = "default:${account.accountId}",
-                        name = account.name.ifBlank { "Personal" },
+                        name = account.name.ifBlank { personalName },
                         handle = account.email,
                     )
                 )
@@ -275,8 +277,8 @@ private fun TvProfileSwitcher(
     val unlockPair = pendingUnlockProfile
     if (unlockPair != null) {
         TvPinDialog(
-            title = "Enter 4-Digit PIN",
-            message = "Profile is locked. Enter PIN for ${unlockPair.second.name}",
+            title = stringResource(R.string.tv_pin_enter),
+            message = stringResource(R.string.tv_pin_unlock, unlockPair.second.name),
             errorMessage = unlockError,
             throttleKey = unlockPair.second.profileId,
             onPinEntered = { entered ->
@@ -287,7 +289,7 @@ private fun TvProfileSwitcher(
                     pendingUnlockProfile = null
                     onSelectProfile(account, profile)
                 } else {
-                    unlockError = "Incorrect PIN. Try again."
+                    unlockError = incorrectPin
                 }
                 correct
             },
@@ -301,8 +303,8 @@ private fun TvProfileSwitcher(
     val unlockSettingsPair = pendingUnlockSettingsProfile
     if (unlockSettingsPair != null) {
         TvPinDialog(
-            title = "Enter 4-Digit PIN",
-            message = "Profile is locked. Enter PIN for ${unlockSettingsPair.second.name}",
+            title = stringResource(R.string.tv_pin_enter),
+            message = stringResource(R.string.tv_pin_unlock, unlockSettingsPair.second.name),
             errorMessage = unlockSettingsError,
             throttleKey = unlockSettingsPair.second.profileId,
             onPinEntered = { entered ->
@@ -313,7 +315,7 @@ private fun TvProfileSwitcher(
                     pendingUnlockSettingsProfile = null
                     selectedAccountForSettings = account to profile
                 } else {
-                    unlockSettingsError = "Incorrect PIN. Try again."
+                    unlockSettingsError = incorrectPin
                 }
                 correct
             },
@@ -324,18 +326,12 @@ private fun TvProfileSwitcher(
         )
     }
 
-    Dialog(
+    TvDialogWindow(
         onDismissRequest = {
             if (!isCurrentProfileLocked) {
                 onDismiss()
             }
         },
-        properties = DialogProperties(
-            dismissOnBackPress = !isCurrentProfileLocked,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
     ) {
         BackHandler {
             if (isCurrentProfileLocked) {
@@ -363,7 +359,7 @@ private fun TvProfileSwitcher(
                 Spacer(modifier = Modifier.height(18.dp))
 
                 Text(
-                    text = if (allProfiles.isEmpty()) "Sign In" else "Who's watching?",
+                    text = if (allProfiles.isEmpty()) stringResource(R.string.sign_in) else stringResource(R.string.tv_whos_listening),
                     style = TvType.Title.copy(fontSize = 32.sp, fontWeight = FontWeight.Bold),
                     color = TvGlass.TextPrimary,
                     textAlign = TextAlign.Center,
@@ -373,9 +369,9 @@ private fun TvProfileSwitcher(
 
                 Text(
                     text = if (allProfiles.isEmpty()) {
-                        "Nobody is signed in. Add a YouTube Music account to access your music."
+                        stringResource(R.string.tv_signed_out_message)
                     } else {
-                        "Choose a profile to switch your library, playlists and recommendations."
+                        stringResource(R.string.tv_choose_profile)
                     },
                     style = TvType.Callout,
                     color = TvGlass.TextSecondary,
@@ -443,7 +439,7 @@ private fun TvProfileSwitcher(
                     Spacer(modifier = Modifier.height(28.dp))
 
                     TvButton(
-                        text = "Cancel",
+                        text = stringResource(R.string.cancel),
                         onClick = onDismiss,
                     )
                 }
@@ -505,7 +501,7 @@ private fun TvProfileCard(
         Spacer(modifier = Modifier.height(14.dp))
 
         Text(
-            text = profile.name.ifBlank { account.name.ifBlank { "Account" } },
+            text = profile.name.ifBlank { account.name.ifBlank { stringResource(R.string.tv_account) } },
             style = TvType.CardTitle.copy(fontWeight = FontWeight.Bold),
             color = if (focused) TvGlass.OnPlatter else TvGlass.TextPrimary,
             maxLines = 1,
@@ -517,7 +513,7 @@ private fun TvProfileCard(
 
         val handleOrEmail = profile.handle.ifBlank {
             account.email.ifBlank {
-                if (profile.isBrandAccount) "Brand account" else ""
+                if (profile.isBrandAccount) stringResource(R.string.brand_account) else ""
             }
         }
         if (handleOrEmail.isNotBlank()) {
@@ -560,7 +556,7 @@ private fun TvProfileSettingsButton(
     ) {
         Icon(
             imageVector = Icons.Rounded.Settings,
-            contentDescription = "Account Settings",
+            contentDescription = stringResource(R.string.tv_account_settings),
             tint = if (focused) TvGlass.OnPlatter else TvGlass.TextPrimary,
             modifier = Modifier.size(18.dp),
         )
@@ -580,12 +576,14 @@ private fun TvAccountSettingsDialog(
     var pinMode by remember { mutableStateOf<PinMode?>(null) }
     var tempPin by remember { mutableStateOf("") }
     var pinError by remember { mutableStateOf<String?>(null) }
+    val incorrectPin = stringResource(R.string.tv_pin_incorrect)
+    val pinMismatch = stringResource(R.string.tv_pin_mismatch)
 
     when (pinMode) {
         PinMode.Set -> {
             TvPinDialog(
-                title = "Set 4-Digit PIN",
-                message = "Create a 4-digit PIN for ${profile.name}",
+                title = stringResource(R.string.tv_pin_set),
+                message = stringResource(R.string.tv_pin_create, profile.name),
                 errorMessage = pinError,
                 onPinEntered = { entered ->
                     tempPin = entered
@@ -598,8 +596,8 @@ private fun TvAccountSettingsDialog(
         }
         PinMode.Confirm -> {
             TvPinDialog(
-                title = "Confirm 4-Digit PIN",
-                message = "Re-enter your 4-digit PIN",
+                title = stringResource(R.string.tv_pin_confirm),
+                message = stringResource(R.string.tv_pin_repeat),
                 errorMessage = pinError,
                 onPinEntered = { entered ->
                     if (entered == tempPin) {
@@ -609,7 +607,7 @@ private fun TvAccountSettingsDialog(
                         pinError = null
                         true
                     } else {
-                        pinError = "PINs did not match. Try again."
+                        pinError = pinMismatch
                         pinMode = PinMode.Set
                         false
                     }
@@ -619,8 +617,8 @@ private fun TvAccountSettingsDialog(
         }
         PinMode.Remove -> {
             TvPinDialog(
-                title = "Turn Off App Lock",
-                message = "Enter current 4-digit PIN to remove lock",
+                title = stringResource(R.string.tv_app_lock_remove),
+                message = stringResource(R.string.tv_app_lock_remove_message),
                 errorMessage = pinError,
                 throttleKey = profile.profileId,
                 onPinEntered = { entered ->
@@ -631,7 +629,7 @@ private fun TvAccountSettingsDialog(
                         pinMode = null
                         pinError = null
                     } else {
-                        pinError = "Incorrect PIN"
+                        pinError = incorrectPin
                     }
                     correct
                 },
@@ -640,8 +638,8 @@ private fun TvAccountSettingsDialog(
         }
         PinMode.SignOut -> {
             TvPinDialog(
-                title = "Sign Out",
-                message = "Enter 4-digit PIN to sign out ${profile.name}",
+                title = stringResource(R.string.sign_out),
+                message = stringResource(R.string.tv_sign_out_pin, profile.name),
                 errorMessage = pinError,
                 throttleKey = profile.profileId,
                 onPinEntered = { entered ->
@@ -653,7 +651,7 @@ private fun TvAccountSettingsDialog(
                         onSignOut()
                         onDismiss()
                     } else {
-                        pinError = "Incorrect PIN"
+                        pinError = incorrectPin
                     }
                     correct
                 },
@@ -667,7 +665,7 @@ private fun TvAccountSettingsDialog(
                 account.profiles.isEmpty()
 
             TvDialog(
-                title = profile.name.ifBlank { account.name.ifBlank { "Account Settings" } },
+                title = profile.name.ifBlank { account.name.ifBlank { stringResource(R.string.tv_account_settings) } },
                 message = profile.handle.ifBlank { account.email.ifBlank { null } },
                 onDismissRequest = onDismiss,
             ) {
@@ -685,9 +683,9 @@ private fun TvAccountSettingsDialog(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     TvListRow(
-                        title = "App Lock (4-Digit PIN)",
-                        subtitle = if (isLocked) "Profile lock is On" else "Profile lock is Off",
-                        value = if (isLocked) "On" else "Off",
+                        title = stringResource(R.string.tv_app_lock),
+                        subtitle = if (isLocked) stringResource(R.string.tv_app_lock_on) else stringResource(R.string.tv_app_lock_off),
+                        value = tvOnOff(isLocked),
                         leadingIcon = if (isLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                         onClick = {
                             pinError = null
@@ -697,8 +695,8 @@ private fun TvAccountSettingsDialog(
 
                     if (isFirstProfile) {
                         TvListRow(
-                            title = "Sign Out",
-                            subtitle = "Remove this account from TV",
+                            title = stringResource(R.string.sign_out),
+                            subtitle = stringResource(R.string.tv_sign_out_detail),
                             destructive = true,
                             leadingIcon = Icons.AutoMirrored.Rounded.Logout,
                             onClick = {
@@ -717,7 +715,7 @@ private fun TvAccountSettingsDialog(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                TvDialogButton(text = "Done", onClick = onDismiss, initialFocus = true)
+                TvDialogButton(text = stringResource(R.string.done), onClick = onDismiss, initialFocus = true)
             }
         }
     }
@@ -735,6 +733,12 @@ private fun TvPinDialog(
     var pin by remember { mutableStateOf("") }
     var localError by remember { mutableStateOf(errorMessage) }
     var throttleText by remember { mutableStateOf<String?>(null) }
+    val incorrectPin = stringResource(R.string.tv_pin_incorrect)
+    val context = LocalContext.current
+    val waitText: (Long) -> String = { ms ->
+        val (unit, amount) = TvPinThrottle.displayDuration(ceil(ms / 1000.0).toInt())
+        context.getString(R.string.tv_try_again_in, context.getString(unit, amount))
+    }
     var cooldownTrigger by remember { mutableLongStateOf(0L) }
     var isInputBlocked by remember { mutableStateOf(false) }
 
@@ -766,9 +770,7 @@ private fun TvPinDialog(
 
         if (remainingMs > 0L) {
             isInputBlocked = true
-            val sec = ceil(remainingMs / 1000.0).toInt()
-            val timeStr = TvPinThrottle.formatDuration(sec)
-            throttleText = "Try again in $timeStr"
+            throttleText = waitText(remainingMs)
             delay(remainingMs)
             isInputBlocked = false
             throttleText = null
@@ -785,11 +787,9 @@ private fun TvPinDialog(
             if (!success) {
                 pin = ""
                 val delayMs = throttleKey?.let { TvPinThrottle.recordFailure(it) } ?: 0L
-                localError = errorMessage ?: "Incorrect PIN"
+                localError = errorMessage ?: incorrectPin
                 if (delayMs > 0L) {
-                    val sec = ceil(delayMs / 1000.0).toInt()
-                    val timeStr = TvPinThrottle.formatDuration(sec)
-                    throttleText = "Try again in $timeStr"
+                    throttleText = waitText(delayMs)
                     isInputBlocked = true
                     cooldownTrigger = System.currentTimeMillis()
                 } else {
@@ -802,15 +802,7 @@ private fun TvPinDialog(
         }
     }
 
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            dismissOnBackPress = true,
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
-    ) {
+    TvDialogWindow(onDismiss) {
         BackHandler { onDismiss() }
 
         Box(
@@ -906,19 +898,9 @@ private fun TvPinDialog(
                     }
                 }
 
-                val displayError = when {
-                    throttleText != null -> {
-                        val base = localError
-                            ?.removeSuffix(".")
-                            ?.replace(Regex("\\.?\\s*Try again\\.?$", RegexOption.IGNORE_CASE), "")
-                            ?.trim()
-                        if (!base.isNullOrBlank()) "$base. $throttleText" else throttleText
-                    }
-                    !localError.isNullOrBlank() -> localError
-                    else -> null
-                }
+                val displayError = listOfNotNull(localError, throttleText).filter { it.isNotBlank() }.joinToString("\n")
 
-                if (!displayError.isNullOrBlank()) {
+                if (displayError.isNotBlank()) {
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
                         text = displayError,
@@ -1011,7 +993,7 @@ private fun TvPinDialog(
                 Spacer(modifier = Modifier.height(24.dp))
 
                 TvButton(
-                    text = "Cancel",
+                    text = stringResource(R.string.cancel),
                     onClick = onDismiss,
                     modifier = Modifier.focusRequester(cancelFocusRequester),
                 )
@@ -1020,81 +1002,120 @@ private fun TvPinDialog(
     }
 }
 
-
-
-
-
-
-/** A code for the phone to open; the TV serves a page there that takes the session. */
+/**
+ * Signing in by approving it on a phone that already is. The TV finds the phones,
+ * both screens show a code, and the account comes over sealed: see SignInHandoff.
+ */
 @Composable
-private fun TvPhoneSignIn(viewModel: MainViewModel, onBack: () -> Unit) {
-    var url by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    DisposableEffect(Unit) {
-        scope.launch {
-            TvAuthServer.start { cookie ->
-                scope.launch(Dispatchers.Main) { viewModel.onSignedIn(cookie) }
-            }?.let { (port, ip) -> url = "http://$ip:$port/" }
+private fun TvPhoneSignIn(viewModel: MainViewModel, onBack: () -> Unit, onSignedIn: () -> Unit) {
+    val context = LocalContext.current
+    val phones by TvPhones.nearby.collectAsState()
+    var asking by remember { mutableStateOf<TvPhone?>(null) }
+    var code by remember { mutableStateOf<String?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    val failed = stringResource(R.string.tv_phone_failed)
+
+    LaunchedEffect(asking) {
+        val phone = asking ?: return@LaunchedEffect
+        problem = null
+        val answer = TvPhones.signIn(phone) { code = it }
+        code = null
+        if (answer is SignInAccount) {
+            viewModel.onSignedIn(answer) { success ->
+                if (success) {
+                    onSignedIn()
+                } else {
+                    problem = failed
+                    asking = null
+                }
+            }
+        } else {
+            problem = if ((answer as? ConnectError)?.code == "signed-out") {
+                context.getString(R.string.tv_phone_signed_out, phone.name)
+            } else {
+                failed
+            }
+            asking = null
         }
-        onDispose { TvAuthServer.stop() }
     }
 
-    TvDialog(title = "Sign In with Your Phone", width = 576.dp, onDismissRequest = onBack) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(29.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(160.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(Color.White),
-                contentAlignment = Alignment.Center,
-            ) {
-                val link = url
-                if (link != null) TvQrCodeView(content = link, size = 147.dp) else TvActivityIndicator(color = Color.Black)
-            }
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(11.dp)) {
-                TvStep(1, "Connect your phone to the same Wi-Fi as this TV.")
-                TvStep(2, "Scan the code, or open ${url ?: "the address shown here"}.")
-                TvStep(3, "Follow the steps on your phone. This TV signs in by itself.")
+    val phone = asking
+    TvDialog(
+        title = stringResource(R.string.tv_sign_in_phone),
+        message = when {
+            phone != null -> stringResource(R.string.tv_phone_approve, phone.name)
+            else -> problem ?: stringResource(R.string.tv_phone_find)
+        },
+        onDismissRequest = { if (phone != null) asking = null else onBack() },
+    ) {
+        val shown = code
+        when {
+            shown != null && phone != null -> TvPairingCode(shown)
+            phone != null || phones.isEmpty() -> TvActivityIndicator()
+            else -> Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                phones.forEachIndexed { index, found ->
+                    TvListRow(
+                        title = found.name,
+                        leadingIcon = Icons.Rounded.PhoneAndroid,
+                        modifier = if (index == 0) Modifier.tvInitialFocus() else Modifier,
+                        onClick = {
+                            code = null
+                            asking = found
+                        },
+                    )
+                }
             }
         }
-        Spacer(modifier = Modifier.height(24.dp))
-        TvDialogButton(text = "Back", onClick = onBack, initialFocus = true, modifier = Modifier.width(256.dp))
+        Spacer(modifier = Modifier.height(21.dp))
+        TvDialogButton(
+            text = stringResource(if (phone != null) R.string.cancel else R.string.back),
+            onClick = { if (phone != null) asking = null else onBack() },
+            initialFocus = phone != null || phones.isEmpty(),
+        )
     }
 }
 
-@Composable
-private fun TvStep(number: Int, text: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.Top) {
-        Box(
-            modifier = Modifier
-                .size(21.dp)
-                .clip(CircleShape)
-                .background(TvGlass.Fill),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(text = number.toString(), style = TvType.Caption, color = TvGlass.TextPrimary)
-        }
-        Text(text = text, style = TvType.Callout, color = TvGlass.TextSecondary, modifier = Modifier.weight(1f))
-    }
-}
-
-/** Google's own sign-in page, full screen, with the finish and cancel controls above it. */
+/**
+ * Google's own sign-in page. It gets nearly the whole screen, since the keyboard
+ * takes half; Back opens the controls above it, and Back again returns to the
+ * page, so a stray press never throws away a half-finished sign-in.
+ */
 @Composable
 private fun TvGoogleSignIn(viewModel: MainViewModel, onBack: () -> Unit, onSignedIn: () -> Unit) {
     var capture by remember { mutableIntStateOf(0) }
-    // Google's page owns the D-pad while one of its fields has focus, so Up can't
-    // be counted on to reach the buttons above it. Back does: the first press
-    // comes up to Done / Cancel, a second leaves sign-in.
-    val doneFocus = remember { FocusRequester() }
-    var headerHasFocus by remember { mutableStateOf(false) }
-    Dialog(
+    var page by remember { mutableStateOf<WebView?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var checking by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    // Google's page owns the D-pad while one of its fields has focus, so Up
+    // can't be counted on to reach the buttons above it. Back does.
+    var controls by remember { mutableStateOf(false) }
+    val controlFocus = remember { FocusRequester() }
+    LaunchedEffect(controls, failed) {
+        if (controls || failed) runCatching { controlFocus.requestFocus() }
+    }
+    fun finish() {
+        failed = false
+        checking = true
+        capture++
+    }
+    fun returnToPage() {
+        controls = false
+        page?.requestFocus()
+    }
+
+    TvDialogWindow(
         onDismissRequest = {
-            if (headerHasFocus) onBack() else runCatching { doneFocus.requestFocus() }
+            when {
+                // The page may still have something to choose, such as a channel.
+                failed -> {
+                    failed = false
+                    returnToPage()
+                }
+                controls -> returnToPage()
+                else -> controls = true
+            }
         },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         Column(
             modifier = Modifier
@@ -1104,42 +1125,86 @@ private fun TvGoogleSignIn(viewModel: MainViewModel, onBack: () -> Unit, onSigne
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 32.dp, vertical = 14.dp)
-                    .onFocusChanged { headerHasFocus = it.hasFocus },
+                    .padding(horizontal = 32.dp, vertical = if (controls) 14.dp else 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Sign In to YouTube Music",
-                        style = TvType.Headline,
-                        color = TvGlass.TextPrimary,
-                    )
-                    Text(
-                        text = "Press Back for Done or Cancel",
-                        style = TvType.Caption,
-                        color = TvGlass.TextTertiary,
+                Text(
+                    text = if (controls) stringResource(R.string.sign_in_youtube_music) else stringResource(R.string.tv_back_options),
+                    style = if (controls) TvType.Headline else TvType.Caption,
+                    color = if (controls) TvGlass.TextPrimary else TvGlass.TextSecondary,
+                    modifier = Modifier.weight(1f),
+                )
+                if (controls) {
+                    if (page?.canGoBack() == true) {
+                        TvButton(
+                            text = stringResource(R.string.tv_previous_page),
+                            onClick = {
+                                page?.goBack()
+                                returnToPage()
+                            },
+                        )
+                    }
+                    TvButton(
+                        text = stringResource(R.string.cancel),
+                        onClick = onBack,
+                        modifier = Modifier.focusRequester(controlFocus),
                     )
                 }
-                TvButton(text = "Cancel", onClick = onBack)
-                Spacer(modifier = Modifier.width(10.dp))
-                TvButton(text = "Done", isPrimary = true, onClick = { capture++ }, modifier = Modifier.focusRequester(doneFocus))
             }
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
+                contentAlignment = Alignment.Center,
             ) {
                 com.music.bitchord.auth.YtMusicLoginScreen(
                     mode = WebSessionMode.SIGN_IN,
-                    configureWebView = ::configureTvSignInWebView,
+                    configureWebView = { view ->
+                        page = view
+                        configureTvSignInWebView(view) { loading = it }
+                    },
                     captureRequest = capture,
-                    onPageReady = { ready -> if (ready) capture++ },
+                    onPageReady = { ready -> if (ready && !checking) finish() },
+                    onCaptureUnavailable = {
+                        checking = false
+                        failed = true
+                    },
                     onCaptured = { session ->
                         viewModel.onWebSession(session, WebSessionMode.SIGN_IN) { success ->
-                            if (success) onSignedIn()
+                            checking = false
+                            if (success) onSignedIn() else failed = true
                         }
                     },
                 )
+                when {
+                    // Google is done; what is left is ours, so its page is covered.
+                    checking || failed -> Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color(0xFF141416)),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                    ) {
+                        if (checking) TvActivityIndicator()
+                        Text(
+                            text = stringResource(if (checking) R.string.checking else R.string.profile_unavailable),
+                            style = TvType.Body,
+                            color = TvGlass.TextPrimary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.width(448.dp),
+                        )
+                        if (failed) {
+                            TvButton(
+                                text = stringResource(R.string.try_again),
+                                isPrimary = true,
+                                onClick = ::finish,
+                                modifier = Modifier.focusRequester(controlFocus),
+                            )
+                        }
+                    }
+                    loading -> TvActivityIndicator()
+                }
             }
         }
     }
@@ -1152,19 +1217,19 @@ fun TvDiscordDialog(onDismiss: () -> Unit) {
     var token by remember { mutableStateOf(savedToken) }
 
     TvDialog(
-        title = "Discord",
-        message = "Show what you're listening to in your Discord status.",
+        title = stringResource(R.string.discord),
+        message = stringResource(R.string.rich_presence_footer),
         onDismissRequest = onDismiss,
     ) {
         TvTextField(
             value = token,
             onValueChange = { token = it },
-            placeholder = "Discord Token",
+            placeholder = stringResource(R.string.discord_token),
             modifier = Modifier.tvInitialFocus(),
         )
         Spacer(modifier = Modifier.height(16.dp))
         TvDialogButton(
-            text = if (enabled) "Turn Off" else "Turn On",
+            text = if (enabled) stringResource(R.string.disconnect) else stringResource(R.string.enable),
             enabled = enabled || token.isNotBlank(),
             onClick = {
                 AppSettings.setDiscordToken(token)
@@ -1173,58 +1238,27 @@ fun TvDiscordDialog(onDismiss: () -> Unit) {
             },
         )
         Spacer(modifier = Modifier.height(6.dp))
-        TvDialogButton(text = "Cancel", onClick = onDismiss)
-    }
-}
-
-@Composable
-fun TvScrobbleDialog(onDismiss: () -> Unit) {
-    val lastfmEnabled by AppSettings.lastfmEnabled.collectAsState()
-    val lastfmUser by AppSettings.lastfmUsername.collectAsState()
-    val listenBrainzEnabled by AppSettings.listenBrainzEnabled.collectAsState()
-    val listenBrainzToken by AppSettings.listenBrainzToken.collectAsState()
-
-    TvDialog(
-        title = "Scrobbling",
-        message = "Connect these on the BitChord phone app; the TV uses the same accounts.",
-        onDismissRequest = onDismiss,
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            TvListRow(
-                title = "Last.fm",
-                value = if (lastfmEnabled && lastfmUser.isNotBlank()) lastfmUser else "Not Connected",
-                enabled = false,
-                onClick = {},
-            )
-            TvListRow(
-                title = "ListenBrainz",
-                value = if (listenBrainzEnabled && listenBrainzToken.isNotBlank()) "Connected" else "Not Connected",
-                enabled = false,
-                onClick = {},
-            )
-        }
-        Spacer(modifier = Modifier.height(16.dp))
-        TvDialogButton(text = "OK", onClick = onDismiss, initialFocus = true)
+        TvDialogButton(text = stringResource(R.string.cancel), onClick = onDismiss)
     }
 }
 
 @Composable
 fun TvAboutDialog(onDismiss: () -> Unit) {
-    TvDialog(title = "BitChord", message = "Version ${BuildConfig.VERSION_NAME}", onDismissRequest = onDismiss) {
+    TvDialog(title = "BitChord", message = stringResource(R.string.tv_version, BuildConfig.VERSION_NAME), onDismissRequest = onDismiss) {
         TvAppMark(size = 77.dp, modifier = Modifier.padding(bottom = 21.dp))
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            TvListRow(title = "Kushagra Singh", value = "Creator", enabled = false, onClick = {})
-            TvListRow(title = "Nithyanantha", value = "TV App", enabled = false, onClick = {})
+            TvListRow(title = "Kushagra Singh", value = stringResource(R.string.tv_role_creator), enabled = false, onClick = {})
+            TvListRow(title = "Nithyanantha", value = stringResource(R.string.tv_role_tv_app), enabled = false, onClick = {})
         }
         Spacer(modifier = Modifier.height(14.dp))
         Text(
-            text = "Free software under the GNU GPL v3. Not affiliated with YouTube or Google.",
+            text = stringResource(R.string.tv_licence),
             style = TvType.Caption,
-            color = TvGlass.TextTertiary,
+            color = TvGlass.TextSecondary,
             textAlign = TextAlign.Center,
         )
         Spacer(modifier = Modifier.height(18.dp))
-        TvDialogButton(text = "OK", onClick = onDismiss, initialFocus = true)
+        TvDialogButton(text = stringResource(android.R.string.ok), onClick = onDismiss, initialFocus = true)
     }
 }
 
@@ -1235,17 +1269,21 @@ fun TvRefreshRateDialog(onDismiss: () -> Unit) {
     val current by TvRefreshRateController.preference.collectAsState()
 
     TvDialog(
-        title = "Refresh Rate",
-        message = "Now ${capabilities.currentPhysicalWidth} × ${capabilities.currentPhysicalHeight} at " +
-            String.format(java.util.Locale.US, "%.0f Hz", capabilities.actualRefreshRateHz),
+        title = stringResource(R.string.refresh_rate),
+        message = stringResource(
+            R.string.tv_refresh_now,
+            capabilities.currentPhysicalWidth,
+            capabilities.currentPhysicalHeight,
+            capabilities.actualRefreshRateHz.roundToInt(),
+        ),
         onDismissRequest = onDismiss,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             TvRefreshRatePreference.entries.forEach { preference ->
                 val supported = preference != TvRefreshRatePreference.SMOOTH_60 || capabilities.is60HzSupported
                 TvListRow(
-                    title = preference.label,
-                    subtitle = preference.description,
+                    title = stringResource(preference.label),
+                    subtitle = stringResource(preference.description),
                     trailingIcon = if (preference == current) Icons.Rounded.Check else null,
                     enabled = supported,
                     modifier = if (preference == current) Modifier.tvInitialFocus() else Modifier,
@@ -1264,12 +1302,12 @@ fun TvThemeDialog(onDismiss: () -> Unit) {
     val currentId by TvSettings.tvTheme.collectAsState()
     val current = AppThemeOption.fromId(currentId)
 
-    TvDialog(title = "Appearance", onDismissRequest = onDismiss) {
+    TvDialog(title = stringResource(R.string.appearance), onDismissRequest = onDismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             AppThemeOption.entries.forEach { theme ->
                 TvListRow(
-                    title = theme.title,
-                    subtitle = theme.description,
+                    title = stringResource(theme.title),
+                    subtitle = stringResource(theme.description),
                     trailingIcon = if (theme == current) Icons.Rounded.Check else null,
                     modifier = if (theme == current) Modifier.tvInitialFocus() else Modifier,
                     onClick = {
@@ -1295,8 +1333,8 @@ fun TvLyricsSourcesDialog(onDismiss: () -> Unit) {
     val order = remember(savedOrder) { LyricsSource.ordered(savedOrder) }
 
     TvDialog(
-        title = "Lyrics Sources",
-        message = "Select to turn a source on or off. Press Left or Right to move it up or down; the first is asked first.",
+        title = stringResource(R.string.lyrics_sources),
+        message = stringResource(R.string.tv_lyrics_sources_help),
         width = 512.dp,
         onDismissRequest = onDismiss,
     ) {
@@ -1335,16 +1373,16 @@ fun TvLyricsSourcesDialog(onDismiss: () -> Unit) {
             }
             item(key = "wordFirst") {
                 TvListRow(
-                    title = "Prefer Word-Synced",
-                    subtitle = "Hold out for word-by-word lyrics before settling for line-by-line.",
-                    value = if (wordFirst) "On" else "Off",
+                    title = stringResource(R.string.prioritize_syllable_lyrics),
+                    subtitle = stringResource(R.string.prioritize_syllable_lyrics_subtitle),
+                    value = tvOnOff(wordFirst),
                     onClick = { AppSettings.setPrioritizeSyllableSync(!wordFirst) },
                 )
             }
         }
         Spacer(modifier = Modifier.height(14.dp))
-        TvDialogButton(text = "Reset to Default", onClick = AppSettings::resetLyricsSourceSettings)
+        TvDialogButton(text = stringResource(R.string.reset_to_default), onClick = AppSettings::resetLyricsSourceSettings)
         Spacer(modifier = Modifier.height(6.dp))
-        TvDialogButton(text = "Done", onClick = onDismiss)
+        TvDialogButton(text = stringResource(R.string.done), onClick = onDismiss)
     }
 }

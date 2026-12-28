@@ -1,5 +1,6 @@
 package com.music.bitchord.ui.tv.dialogs
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,6 +19,7 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -33,70 +35,54 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewModelScope
 import androidx.media3.session.MediaController
+import com.music.bitchord.R
 import com.music.bitchord.data.LikeState
 import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.LikeStatus
 import com.music.bitchord.data.model.PlaylistPrivacy
+import com.music.bitchord.data.model.QueueTier
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.playback.QueueCoordinator
 import com.music.bitchord.playback.SleepTimer
 import com.music.bitchord.playback.beginRadioQueue
 import com.music.bitchord.playback.commitRadioQueue
 import com.music.bitchord.playback.playSongs
 import com.music.bitchord.playback.toMediaItem
+import com.music.bitchord.playback.toSong
+import com.music.bitchord.sharedui.resources.Res
+import com.music.bitchord.sharedui.resources.remove_from_queue
 import com.music.bitchord.ui.MainViewModel
+import com.music.bitchord.ui.tv.TvOpenDetail
 import com.music.bitchord.ui.tv.components.TvActivityIndicator
 import com.music.bitchord.ui.tv.components.TvArtwork
+import com.music.bitchord.ui.tv.components.tvCover
 import com.music.bitchord.ui.tv.components.TvDialog
 import com.music.bitchord.ui.tv.components.TvDialogButton
 import com.music.bitchord.ui.tv.components.TvListRow
 import com.music.bitchord.ui.tv.components.TvSongRow
 import com.music.bitchord.ui.tv.components.TvTextField
 import com.music.bitchord.ui.tv.components.tvInitialFocus
+import com.music.bitchord.ui.tv.components.tvOnOff
 import com.music.bitchord.ui.tv.theme.TvGlass
 import com.music.bitchord.ui.tv.theme.TvType
 import kotlinx.coroutines.launch
-
-/**
- * A song's actions from anywhere outside the player: works out whether it's
- * liked and where its album and artist pages are, then shows the menu.
- */
-@Composable
-fun TvSongMenu(
-    song: Song,
-    viewModel: MainViewModel,
-    mediaController: MediaController?,
-    onNavigateToDetail: (browseId: String, title: String, subtitle: String, thumbnailUrl: String?, type: BrowseType) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val overrides by LikeState.overrides.collectAsState()
-    val isLiked = overrides[song.videoId] == LikeStatus.LIKE
-    TvSongActionMenuDialog(
-        song = song,
-        isLiked = isLiked,
-        viewModel = viewModel,
-        mediaController = mediaController,
-        onToggleLike = { viewModel.toggleLike(song.videoId) },
-        onOpenAlbum = song.albumId?.let { id ->
-            { _: String -> onNavigateToDetail(id, song.albumName.orEmpty(), song.artist, song.thumbnailUrl, BrowseType.ALBUM) }
-        },
-        onOpenArtist = song.artistId?.let { id ->
-            { _: String -> onNavigateToDetail(id, song.artist, "", null, BrowseType.ARTIST) }
-        },
-        onDismiss = onDismiss,
-    )
-}
+import org.jetbrains.compose.resources.stringResource as sharedString
 
 /**
  * The tvOS action sheet for a track: the song itself at the top, then a short
@@ -104,17 +90,41 @@ fun TvSongMenu(
  * platter on whichever has focus.
  */
 @Composable
-fun TvSongActionMenuDialog(
+fun TvSongMenu(
     song: Song,
-    isLiked: Boolean,
     viewModel: MainViewModel,
     mediaController: MediaController?,
-    onToggleLike: () -> Unit,
-    onOpenAlbum: ((String) -> Unit)? = null,
-    onOpenArtist: ((String) -> Unit)? = null,
+    onNavigateToDetail: TvOpenDetail,
     onDismiss: () -> Unit,
+    /** Takes the song out of the queue; set for a song already in it. */
+    onRemove: (() -> Unit)? = null,
 ) {
-    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val signedIn by viewModel.signedIn.collectAsState()
+    val confirmQueued: (Boolean) -> Unit = { next ->
+        mediaController?.let { player ->
+            val message = when {
+                ListenTogether.state.value.controlsLocked -> R.string.listen_together_host_only_notice
+                next -> R.string.song_will_play_next
+                else -> R.string.song_added_to_queue
+            }
+            if (player.mediaItemCount > 0) Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+    }
+    // Not the dialog's own scope: choosing a row closes the dialog, which would
+    // cancel the work the row had just started.
+    val scope = viewModel.viewModelScope
+    val overrides by LikeState.overrides.collectAsState()
+    val isLiked = overrides[song.videoId] == LikeStatus.LIKE
+    // Songs from shelves often arrive without their album or artist page; ask, as the phone does.
+    var links by remember(song.videoId) { mutableStateOf<Song?>(null) }
+    LaunchedEffect(song.videoId) {
+        if (song.localUri == null && (song.albumId == null || song.artistId == null)) {
+            links = YtMusicRepository.trackLinks(song.videoId).getOrNull()
+        }
+    }
+    val albumId = song.albumId ?: links?.albumId
+    val artistId = song.artistId ?: links?.artistId
     var sheet by remember { mutableStateOf(SongSheet.Actions) }
     val sleepDeadline by SleepTimer.deadline.collectAsState()
     val sleepAfterTrack by SleepTimer.afterTrack.collectAsState()
@@ -138,7 +148,7 @@ fun TvSongActionMenuDialog(
 
     TvDialog(title = song.title, message = song.artist.ifBlank { null }, onDismissRequest = onDismiss) {
         TvArtwork(
-            url = song.thumbnailUrl,
+            url = tvCover(song),
             px = 320,
             shape = RoundedCornerShape(8.dp),
             modifier = Modifier
@@ -153,96 +163,106 @@ fun TvSongActionMenuDialog(
         ) {
             item {
                 TvListRow(
-                    title = "Play Next",
+                    title = stringResource(R.string.play_next),
                     trailingIcon = Icons.AutoMirrored.Rounded.QueueMusic,
                     modifier = Modifier.tvInitialFocus(),
                     onClick = {
-                        mediaController?.let { it.addMediaItem(it.currentMediaItemIndex + 1, song.toMediaItem()) }
+                        confirmQueued(true)
+                        onRemove?.invoke()
+                        scope.launch { mediaController?.queueSong(song, next = true) }
                         onDismiss()
                     },
                 )
             }
             item {
                 TvListRow(
-                    title = "Play Last",
-                    trailingIcon = Icons.Rounded.PlaylistPlay,
+                    title = if (onRemove != null) sharedString(Res.string.remove_from_queue) else stringResource(R.string.add_to_queue),
+                    trailingIcon = if (onRemove != null) Icons.Rounded.Close else Icons.Rounded.PlaylistPlay,
                     onClick = {
-                        mediaController?.addMediaItem(song.toMediaItem())
+                        if (onRemove != null) {
+                            onRemove()
+                        } else {
+                            confirmQueued(false)
+                            scope.launch { mediaController?.queueSong(song, next = false) }
+                        }
                         onDismiss()
                     },
                 )
             }
             item {
                 TvListRow(
-                    title = "Start Station",
+                    title = stringResource(R.string.start_radio),
                     trailingIcon = Icons.Rounded.Radio,
                     onClick = {
-                        val controller = mediaController
-                        if (controller != null) scope.launch { controller.startStation(song) }
+                        scope.launch { mediaController?.startStation(song) }
                         onDismiss()
                     },
                 )
             }
-            item {
+            // Both need an account; YouTube has nowhere to keep them for a guest.
+            if (signedIn) item {
                 TvListRow(
-                    title = if (isLiked) "Unlove" else "Love",
+                    title = if (isLiked) stringResource(R.string.remove_from_liked) else stringResource(R.string.like),
                     trailingIcon = if (isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                     onClick = {
-                        onToggleLike()
+                        viewModel.toggleLike(song.videoId)
                         onDismiss()
                     },
                 )
             }
-            item {
+            if (signedIn) item {
                 TvListRow(
-                    title = "Add to Playlist…",
+                    title = stringResource(R.string.add_to_playlist),
                     trailingIcon = Icons.AutoMirrored.Rounded.PlaylistAdd,
                     onClick = { sheet = SongSheet.Playlist },
                 )
             }
-            if (onOpenAlbum != null) {
-                item {
+            // Keyed from here down: these two can arrive late, and focus has to stay on its row.
+            if (albumId != null) {
+                item(key = "album") {
                     TvListRow(
-                        title = "Go to Album",
+                        title = stringResource(R.string.open_album),
                         trailingIcon = Icons.Rounded.Album,
                         onClick = {
                             onDismiss()
-                            onOpenAlbum(song.albumId.orEmpty())
+                            onNavigateToDetail(
+                                albumId, song.albumName ?: links?.albumName.orEmpty(), song.artist, song.thumbnailUrl, BrowseType.ALBUM,
+                            )
                         },
                     )
                 }
             }
-            if (onOpenArtist != null) {
-                item {
+            if (artistId != null) {
+                item(key = "artist") {
                     TvListRow(
-                        title = "Go to Artist",
+                        title = stringResource(R.string.open_artist),
                         trailingIcon = Icons.Rounded.Person,
                         onClick = {
                             onDismiss()
-                            onOpenArtist(song.artistId.orEmpty())
+                            onNavigateToDetail(artistId, song.artist, "", null, BrowseType.ARTIST)
                         },
                     )
                 }
             }
-            item {
+            item(key = "equalizer") {
                 TvListRow(
-                    title = "Equalizer",
+                    title = stringResource(R.string.equalizer),
                     trailingIcon = Icons.Rounded.Equalizer,
                     onClick = { sheet = SongSheet.Equalizer },
                 )
             }
-            item {
+            item(key = "sleep") {
                 TvListRow(
-                    title = "Sleep Timer",
-                    value = if (sleepDeadline != null || sleepAfterTrack) "On" else "Off",
+                    title = stringResource(R.string.sleep_timer),
+                    value = tvOnOff(sleepDeadline != null || sleepAfterTrack),
                     trailingIcon = Icons.Rounded.Timer,
                     onClick = { sheet = SongSheet.Sleep },
                 )
             }
-            item {
+            item(key = "stats") {
                 TvListRow(
-                    title = "Stats for Nerds",
-                    value = if (nerdStats) "On" else "Off",
+                    title = stringResource(R.string.show_nerd_stats),
+                    value = tvOnOff(nerdStats),
                     trailingIcon = Icons.Rounded.Info,
                     onClick = { AppSettings.setShowNerdStats(!nerdStats) },
                 )
@@ -252,6 +272,21 @@ fun TvSongActionMenuDialog(
 }
 
 private enum class SongSheet { Actions, Playlist, Sleep, Equalizer }
+
+/** Queues [song] where the phone would: next, or after everything queued by hand. Starts it if nothing is queued. */
+private suspend fun MediaController.queueSong(song: Song, next: Boolean) {
+    if (mediaItemCount == 0) {
+        playSongs(listOf(song), 0)
+        return
+    }
+    val at = QueueCoordinator.findUserQueueInsertionIndex(
+        timeline = (0 until mediaItemCount).map { getMediaItemAt(it).toSong() },
+        currentIndex = currentMediaItemIndex,
+        isNext = next,
+    )
+    val queued = with(QueueCoordinator) { song.asQueueEntry(QueueTier.USER_QUEUE) }
+    addMediaItem(at, queued.toMediaItem())
+}
 
 /**
  * A station seeded from [song], as the phone builds one: YouTube's radio for
@@ -285,40 +320,44 @@ fun TvAddToPlaylistDialog(
     val loading by viewModel.playlistsLoading.collectAsState()
     var creating by remember { mutableStateOf(false) }
     var name by remember { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
     LaunchedEffect(Unit) { if (playlists.isEmpty()) viewModel.loadPlaylists() }
 
     val done = result
     when {
         done != null -> TvDialog(title = done, onDismissRequest = onDismiss) {
-            TvDialogButton(text = "OK", onClick = onDismiss, initialFocus = true)
+            TvDialogButton(text = stringResource(android.R.string.ok), onClick = onDismiss, initialFocus = true)
         }
         creating -> TvDialog(
-            title = "New Playlist",
-            message = "It will be private, with this song in it.",
+            title = stringResource(R.string.new_playlist),
+            message = stringResource(R.string.tv_new_playlist_note),
             onDismissRequest = { creating = false },
         ) {
             val create = {
-                if (name.isNotBlank()) {
-                    viewModel.createPlaylist(name.trim(), PlaylistPrivacy.PRIVATE, song)
-                    result = "Added to “${name.trim()}”"
+                if (name.isNotBlank() && !sending) {
+                    sending = true
+                    viewModel.createPlaylist(name.trim(), PlaylistPrivacy.PRIVATE, listOf(song)) { added, _, _ ->
+                        result = context.getString(if (added > 0) R.string.tv_added_to else R.string.tv_add_failed, name.trim())
+                    }
                 }
             }
             TvTextField(
                 value = name,
                 onValueChange = { name = it },
-                placeholder = "Playlist Name",
+                placeholder = stringResource(R.string.playlist_name),
                 capitalization = KeyboardCapitalization.Words,
                 imeAction = ImeAction.Done,
                 onImeAction = create,
                 modifier = Modifier.tvInitialFocus(),
             )
             Spacer(modifier = Modifier.size(16.dp))
-            TvDialogButton(text = "Create", enabled = name.isNotBlank(), onClick = create)
+            TvDialogButton(text = stringResource(if (sending) R.string.listen_together_creating else R.string.create_playlist), enabled = name.isNotBlank(), onClick = create)
             Spacer(modifier = Modifier.size(6.dp))
-            TvDialogButton(text = "Cancel", onClick = { creating = false })
+            TvDialogButton(text = stringResource(R.string.cancel), onClick = { creating = false })
         }
-        else -> TvDialog(title = "Add to Playlist", message = song.title, onDismissRequest = onDismiss) {
+        else -> TvDialog(title = stringResource(R.string.add_to_playlist), message = song.title, onDismissRequest = onDismiss) {
             LazyColumn(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -327,7 +366,7 @@ fun TvAddToPlaylistDialog(
             ) {
                 item {
                     TvListRow(
-                        title = "New Playlist…",
+                        title = stringResource(R.string.new_playlist),
                         trailingIcon = Icons.AutoMirrored.Rounded.PlaylistAdd,
                         modifier = Modifier.tvInitialFocus(),
                         onClick = { creating = true },
@@ -346,11 +385,14 @@ fun TvAddToPlaylistDialog(
                         value = playlist.subtitle.takeIf { it.isNotBlank() },
                         onClick = {
                             viewModel.addToPlaylists(listOf(playlist), song) { added, already, _ ->
-                                result = when {
-                                    added > 0 -> "Added to “${playlist.title}”"
-                                    already > 0 -> "Already in “${playlist.title}”"
-                                    else -> "Couldn't add to “${playlist.title}”"
-                                }
+                                result = context.getString(
+                                    when {
+                                        added > 0 -> R.string.tv_added_to
+                                        already > 0 -> R.string.tv_already_in
+                                        else -> R.string.tv_add_failed
+                                    },
+                                    playlist.title,
+                                )
                             }
                         },
                     )
@@ -367,11 +409,11 @@ fun TvSleepTimerDialog(onDismiss: () -> Unit) {
     val afterTrack by SleepTimer.afterTrack.collectAsState()
     val active = deadline != null || afterTrack
 
-    TvDialog(title = "Sleep Timer", message = "Stop playing music after", onDismissRequest = onDismiss) {
+    TvDialog(title = stringResource(R.string.sleep_timer), message = stringResource(R.string.pause_after_a_while), onDismissRequest = onDismiss) {
         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             listOf(15, 30, 45, 60).forEachIndexed { index, minutes ->
                 TvListRow(
-                    title = "$minutes Minutes",
+                    title = pluralStringResource(R.plurals.minute_count, minutes, minutes),
                     modifier = if (index == 0) Modifier.tvInitialFocus() else Modifier,
                     onClick = {
                         SleepTimer.start(minutes)
@@ -380,7 +422,7 @@ fun TvSleepTimerDialog(onDismiss: () -> Unit) {
                 )
             }
             TvListRow(
-                title = "End of Current Song",
+                title = stringResource(R.string.after_this_song),
                 trailingIcon = if (afterTrack) Icons.Rounded.Check else null,
                 onClick = {
                     SleepTimer.startAfterTrack()
@@ -389,7 +431,7 @@ fun TvSleepTimerDialog(onDismiss: () -> Unit) {
             )
             if (active) {
                 TvListRow(
-                    title = "Turn Off Timer",
+                    title = stringResource(R.string.turn_off_timer),
                     destructive = true,
                     onClick = {
                         SleepTimer.cancel()

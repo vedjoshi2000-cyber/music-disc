@@ -22,6 +22,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toPixelMap
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.conflate
 import androidx.compose.runtime.snapshotFlow
@@ -96,7 +98,13 @@ import kotlin.random.Random
  * as the old backdrop draws — would be thirty-six full-screen radial gradients.
  */
 @Immutable
-class ArtworkMesh internal constructor(internal val image: ImageBitmap)
+class ArtworkMesh internal constructor(internal val image: ImageBitmap) {
+    /** Luminance of its brightest point, 0 to 1: how much a screen of white text has to darken it. */
+    val peakLuminance: Float by lazy {
+        val pixels = image.toPixelMap()
+        (0 until pixels.height).maxOf { y -> (0 until pixels.width).maxOf { x -> pixels[x, y].luminance() } }
+    }
+}
 
 /**
  * One pre-blurred bitmap for the full-cover player backdrop.

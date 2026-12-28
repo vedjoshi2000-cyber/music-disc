@@ -113,7 +113,7 @@ fun ConnectScreen(contentPadding: PaddingValues, modifier: Modifier = Modifier) 
             }
         }
 
-        SettingsGroup(header = stringResource(R.string.connect_your_pcs)) {
+        SettingsGroup(header = stringResource(R.string.drive_devices_header)) {
             if (paired.isEmpty()) {
                 SettingsRow(
                     icon = Icons.Rounded.Computer,
@@ -172,7 +172,7 @@ private const val PC_APP_URL = "https://github.com/TeamBitChord/BitChord-PC"
 private fun PairedRow(device: PairedDevice, addons: List<com.music.bitchord.connect.ConnectAddon>, subtitle: String) {
     Column {
     SettingsRow(
-        icon = if (device.form == "desktop") Icons.Rounded.Computer else Icons.Rounded.Laptop,
+        icon = com.music.bitchord.ui.player.connectIcon(device.form),
         title = device.name,
         subtitle = subtitle,
         trailing = {

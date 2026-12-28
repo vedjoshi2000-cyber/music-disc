@@ -1392,6 +1392,7 @@ object StreamResolver {
     suspend fun newPipeVideo(videoId: String, maxHeight: Int): InnerTubeXResolver.VideoStream? =
         extractionGate.withLock {
             withContext(Dispatchers.IO) {
+                init
                 val extractor = ServiceList.YouTube.getStreamExtractor(
                     "https://www.youtube.com/watch?v=$videoId",
                 )

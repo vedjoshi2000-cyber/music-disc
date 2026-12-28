@@ -1714,4 +1714,6 @@
     <string name="disable_artist_video_subtitle">在藝人頁面和首頁精選推薦中顯示靜態照片，而非循環影片</string>
     <string name="keep_screen_on">保持螢幕開啟</string>
     <string name="keep_screen_on_subtitle">開啟「正在播放」時保持螢幕開啟；裝置的螢幕逾時設定不變</string>
+    <string name="connect_sign_in_title">要在 %1$s 上登入嗎？</string>
+    <string name="connect_sign_in_body">這台電視想使用你的 YouTube Music 帳號。只有在這是你本人發起的操作，且 %1$s 也顯示這組代碼時，才核准。</string>
 </resources>

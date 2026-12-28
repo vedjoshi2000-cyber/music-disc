@@ -1,6 +1,7 @@
 package com.music.bitchord.ui.tv.dialogs
 
 import android.view.KeyEvent
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -56,10 +57,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.music.bitchord.R
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.playback.EqLayout
 import com.music.bitchord.playback.EqualizerPreset
@@ -68,6 +71,7 @@ import com.music.bitchord.ui.tv.components.TvDialog
 import com.music.bitchord.ui.tv.components.TvListRow
 import com.music.bitchord.ui.tv.components.TvSegmented
 import com.music.bitchord.ui.tv.components.tvInitialFocus
+import com.music.bitchord.ui.tv.components.tvOnOff
 import com.music.bitchord.ui.tv.theme.TvGlass
 import com.music.bitchord.ui.tv.theme.TvType
 import androidx.compose.foundation.layout.heightIn
@@ -79,9 +83,9 @@ import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-private enum class EqTab(val label: String) {
-    BANDS("Bands"),
-    PRESETS("Presets"),
+private enum class EqTab(@StringRes val label: Int) {
+    BANDS(R.string.equalizer_bands),
+    PRESETS(R.string.equalizer_preset),
 }
 
 /**
@@ -98,37 +102,37 @@ fun TvEqualizerDialog(
     val bands by AppSettings.equalizerBands.collectAsState()
     var tab by remember { mutableStateOf(EqTab.BANDS) }
 
-    val presets: List<Pair<EqualizerPreset, String>> = remember {
+    val presets: List<Pair<EqualizerPreset, Int>> = remember {
         listOf(
-            EqualizerPreset.FLAT to "Flat",
-            EqualizerPreset.ACOUSTIC to "Acoustic",
-            EqualizerPreset.BASS_BOOST to "Bass Booster",
-            EqualizerPreset.BASS_CUT to "Bass Reducer",
-            EqualizerPreset.CLASSICAL to "Classical",
-            EqualizerPreset.ELECTRONIC to "Electronic",
-            EqualizerPreset.HIP_HOP to "Hip-Hop",
-            EqualizerPreset.JAZZ to "Jazz",
-            EqualizerPreset.LOUDNESS to "Loudness",
-            EqualizerPreset.ROCK to "Rock",
-            EqualizerPreset.SPOKEN_WORD to "Spoken Word",
-            EqualizerPreset.TREBLE_BOOST to "Treble Booster",
-            EqualizerPreset.TREBLE_CUT to "Treble Reducer",
-            EqualizerPreset.VOCAL to "Vocal Booster",
-            EqualizerPreset.SMALL_SPEAKERS to "Small Speakers",
-            EqualizerPreset.LATE_NIGHT to "Late Night",
+            EqualizerPreset.FLAT to R.string.eq_preset_flat,
+            EqualizerPreset.ACOUSTIC to R.string.eq_preset_acoustic,
+            EqualizerPreset.BASS_BOOST to R.string.eq_preset_bass_boost,
+            EqualizerPreset.BASS_CUT to R.string.eq_preset_bass_cut,
+            EqualizerPreset.CLASSICAL to R.string.eq_preset_classical,
+            EqualizerPreset.ELECTRONIC to R.string.eq_preset_electronic,
+            EqualizerPreset.HIP_HOP to R.string.eq_preset_hip_hop,
+            EqualizerPreset.JAZZ to R.string.eq_preset_jazz,
+            EqualizerPreset.LOUDNESS to R.string.eq_preset_loudness,
+            EqualizerPreset.ROCK to R.string.eq_preset_rock,
+            EqualizerPreset.SPOKEN_WORD to R.string.eq_preset_spoken_word,
+            EqualizerPreset.TREBLE_BOOST to R.string.eq_preset_treble_boost,
+            EqualizerPreset.TREBLE_CUT to R.string.eq_preset_treble_cut,
+            EqualizerPreset.VOCAL to R.string.eq_preset_vocal,
+            EqualizerPreset.SMALL_SPEAKERS to R.string.eq_preset_small_speakers,
+            EqualizerPreset.LATE_NIGHT to R.string.eq_preset_late_night,
         )
     }
 
-    TvDialog(title = "Equalizer", width = 512.dp, onDismissRequest = onDismiss) {
+    TvDialog(title = stringResource(R.string.equalizer), width = 512.dp, onDismissRequest = onDismiss) {
         TvListRow(
-            title = "Equalizer",
-            value = if (enabled) "On" else "Off",
+            title = stringResource(R.string.equalizer),
+            value = tvOnOff(enabled),
             modifier = Modifier.tvInitialFocus(),
             onClick = { AppSettings.setEqualizerEnabled(!enabled) },
         )
         Spacer(modifier = Modifier.height(14.dp))
         TvSegmented(
-            options = EqTab.entries.map { it.label },
+            options = EqTab.entries.map { stringResource(it.label) },
             selectedIndex = tab.ordinal,
             onSelect = { tab = EqTab.entries[it] },
         )
@@ -164,13 +168,13 @@ fun TvEqualizerDialog(
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "Up and down set a band. Select resets it.",
+                    text = stringResource(R.string.tv_equalizer_help),
                     style = TvType.Caption,
-                    color = TvGlass.TextTertiary,
+                    color = TvGlass.TextSecondary,
                 )
                 Spacer(modifier = Modifier.height(14.dp))
                 TvButton(
-                    text = "Reset All",
+                    text = stringResource(R.string.equalizer_reset),
                     onClick = {
                         AppSettings.setEqualizerBands(List(EqLayout.MANUAL_COUNT) { 0f })
                         AppSettings.setEqualizerPreset(EqualizerPreset.FLAT)
@@ -190,7 +194,7 @@ fun TvEqualizerDialog(
                         enabled && currentPreset == preset
                     }
                     TvListRow(
-                        title = label,
+                        title = stringResource(label),
                         trailingIcon = if (selected) Icons.Default.Check else null,
                         onClick = {
                             AppSettings.setEqualizerEnabled(preset != EqualizerPreset.FLAT)

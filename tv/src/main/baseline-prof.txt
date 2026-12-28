@@ -1,0 +1,4 @@
+# The phone's baseline profile, for the same reasons (see app/src/main/baseline-prof.txt).
+# It isn't picked up from there: a module's profile comes only from its own source set.
+HSPLcom/music/bitchord/**->**(**)**
+Lcom/music/bitchord/**;
